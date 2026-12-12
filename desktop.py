@@ -4296,7 +4296,8 @@ class AnyFileWindow(QMainWindow):
     def _build_sidebar(self) -> None:
         panel = QWidget()
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(18, 10, 2, 10)
+        # 右侧不留内边距，分类/标签之间的 splitter 横线才能接到 dock 竖分割线。
+        layout.setContentsMargins(18, 10, 0, 10)
         layout.setSpacing(8)
 
         self.tree = CategoryTree()
