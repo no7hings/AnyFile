@@ -955,6 +955,7 @@ html[data-theme="light"] .more-toggle:hover {
 
 .card {
   position: relative;
+  padding: 3px;
   background: var(--panel);
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);
@@ -1007,6 +1008,7 @@ html[data-theme="light"] .more-toggle:hover {
   position: relative;
   aspect-ratio: 16 / 9;
   background: var(--bg-deep);
+  border-radius: 2px 2px 0 0;
   overflow: hidden;
 }
 
