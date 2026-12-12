@@ -4840,8 +4840,14 @@ class AnyFileWindow(QMainWindow):
     def _set_space_name(self, name: str) -> None:
         name = str(name or "默认空间")
         self._space_name = name
+        self.space_button.setMinimumWidth(0)
+        self.space_button.setMaximumWidth(16777215)
         self.space_button.setText(f"{name}  ▾")
         self.space_button.setToolTip(f"当前空间：{name}；点击切换")
+        self.space_button.setFixedWidth(max(96, self.space_button.sizeHint().width() + 4))
+        self.space_button.updateGeometry()
+        if hasattr(self, "menuBar"):
+            self.menuBar().updateGeometry()
 
     def _fetch_spaces(self) -> dict:
         try:
