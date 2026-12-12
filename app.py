@@ -45,6 +45,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"              - {root['path']}")
     print(f"  数据目录 : {data_dir()}")
     print(f"  访问地址 : {url}")
+    print(f"  MCP 地址 : {url}mcp")
     print("  按 Ctrl+C 停止服务")
     print("=" * 64, flush=True)
 

@@ -89,6 +89,10 @@ def create_app(root: Path | None = None) -> Flask:
 
     app.register_blueprint(create_agent_api(library))
 
+    from .mcp_http import register_mcp_routes
+
+    register_mcp_routes(app, library)
+
     # ------------------------------------------------------------------ 页面
 
     def static_version() -> str:
@@ -125,6 +129,7 @@ def create_app(root: Path | None = None) -> Flask:
             root=str(library.root),
             exists=library.root.is_dir(),
             data_dir=str(data_dir()),
+            mcp="/mcp",
         )
 
     @app.get("/api/files")

@@ -1,49 +1,47 @@
 # AnyFile MCP Server
 
-`anyfile/mcp_server.py` 是一个零额外依赖的 **MCP stdio 服务**，把 AnyFile 的分类/标签整理能力暴露成工具，供 DSH 或其他 MCP 客户端调用。
+AnyFile 把 MCP 服务直接合并进了 **Flask 网页后端**：`anyfile/mcp_http.py` 在同一个进程、同一个端口上提供 `/mcp`（Streamable HTTP）。因此：
 
-- 不占端口，通过标准输入输出通信；
-- 与桌面版/网页版共用同一个数据目录和 SQLite；
+- 桌面版和网页版启动时 MCP 自动就绪，不需要单独的 `start-mcp.bat`，也不需要独立进程；
+- MCP 与页面共用同一个 `Library`、SQLite、分类/标签数据；
+- 不需要传 `ANYFILE_DATA`，MCP 读到的就是当前 AnyFile 实例的数据；
 - 只做归档、标签和分类管理，不移动或删除磁盘文件。
 
 ## 启动
 
-MCP 客户端启动时直接拉起 `AnyFile.bat --mcp`，不需要单独运行 bat，也不需要先打开桌面窗口：
+正常启动 AnyFile 即可：
 
-```bat
-AnyFile.bat --mcp
+- 桌面版双击 `AnyFile.bat`；
+- 网页版运行 `python\python.exe app.py --open`。
+
+MCP 地址（默认端口）：
+
+```text
+http://127.0.0.1:8848/mcp
 ```
 
-`AnyFile.bat` 不带参数时打开桌面窗口；带 `--mcp` 时只运行 stdio MCP 服务。等价命令：
+端口被占用时 AnyFile 会换端口，以控制台输出和 `/api/health` 返回的 `mcp` 字段为准。
 
-```bat
-python\python.exe -m anyfile.mcp_server
-```
-
-启动日志会输出到 stderr（例如数据目录），stdout 只输出 MCP JSON-RPC。
+> `anyfile/mcp_server.py` 仍保留协议核心（`Organizer`、工具定义、JSON-RPC 处理），但 HTTP 入口不再启动它作为独立进程；客户端也不需要再配 stdio 命令。
 
 ## 客户端配置
 
-通用 MCP 客户端配置（JSON）：
+通用 Streamable HTTP 配置：
 
 ```json
 {
   "mcpServers": {
     "anyfile": {
-      "command": "D:\\WORKSPACE\\AgentProject\\AnyFile\\AnyFile.bat",
-      "args": ["--mcp"],
-      "cwd": "D:\\WORKSPACE\\AgentProject\\AnyFile",
-      "env": {
-        "ANYFILE_DATA": "C:\\Users\\<你的用户名>\\.any-file"
-      }
+      "url": "http://127.0.0.1:8848/mcp",
+      "transport": "streamable-http"
     }
   }
 }
 ```
 
-不需要单独部署或手动运行 MCP：客户端每次打开工具/会话时按上面的命令拉起 `AnyFile.bat --mcp`，进程随客户端退出。也可以把 `command` 直接指向 `python\python.exe`，`args` 为 `["-m", "anyfile.mcp_server"]`。
+DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `serverName: anyfile`；`failOnStartupError` 建议设为 `false`，这样 AnyFile 没启动时不会影响 DSH 本身。
 
-`ANYFILE_DATA` 不是必须的；如果桌面版启动时提示“用户数据目录不可写”并回退到了项目 `data`，这里要填实际的数据目录，否则 MCP 会读不到同一份分类/标签数据。可以在 AnyFile 控制台或 `/api/health` 查看实际目录。
+启动 AnyFile 后连接 `/mcp`，无需额外操作。
 
 ## 工具
 
@@ -53,6 +51,7 @@ python\python.exe -m anyfile.mcp_server
 | `list_files` | 按关键词 / 分类 / 标签 / 类型列出文件，拿到文件 ID |
 | `create_category` | 新建自定义分类或分组 |
 | `update_category` | 改名或修改扩展名 |
+| `move_category` | 移动分类/分组 |
 | `delete_category` | 删除分类/分组（不含磁盘文件） |
 | `create_tag` | 新建标签 |
 | `rename_tag` | 标签改名 |
@@ -71,12 +70,14 @@ python\python.exe -m anyfile.mcp_server
 
 ## 协议
 
+- Streamable HTTP：`POST /mcp` 收发 JSON-RPC；`GET /mcp` 提供 SSE 心跳；`DELETE /mcp` 关闭会话；
 - MCP `initialize` / `tools/list` / `tools/call` / `ping`；
 - 支持 `2024-11-05`、`2025-03-26`、`2025-06-18` 协议版本；
-- `tools/call` 同时返回文本 JSON 和 `structuredContent`，便于不同客户端读取。
+- `tools/call` 同时返回文本 JSON 和 `structuredContent`，便于不同客户端读取；
+- 服务无状态，每个 POST 都可独立处理，不依赖会话 ID。
 
 ## 安全
 
-- 服务只通过 stdio 被父进程拉起，不监听网络；
+- MCP 与 Web 后端共用 `127.0.0.1` 本地监听，不额外监听公网；
 - 删除分类/标签只影响 AnyFile 归档关系；
-- 如果同一时间桌面版正在运行，SQLite 使用 WAL，可并发读取，但建议批量整理后刷新界面。
+- 如果同一时间桌面版正在运行，SQLite 使用 WAL，可并发读取；批量整理后刷新界面即可。

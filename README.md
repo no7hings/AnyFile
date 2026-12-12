@@ -33,7 +33,7 @@
 - **视频播放**：网页版用浏览器 `<video>`；桌面版用 QtMultimedia 原生播放器，优先读取本地文件（避免 HTTP 流的 FFmpeg `File ended prematurely`），支持播放列表面板、全屏（F/双击/Esc）、倍速、点击跳转进度、`←/→` 单帧步进、`Ctrl+←/→` ±5s、`J/L` ±10s、音量与静音、循环（关/列表/单集）、续播（可在顶栏扩展菜单关闭）、截图、加载/缓冲动画、画面比例、内嵌音轨/字幕轨，以及同目录外挂 `.srt/.ass/.vtt` 字幕（可调延迟）；上一集/下一集按当前筛选列表顺序切换。滚轮缩放画面（0.25×–5×），按住鼠标中键拖动画布，`Ctrl+0` 复位；底部工具条独立于视频画布，不随缩放变化。
 - **图片查看器**：打开后占满整个面板，滚轮缩放（0.25×–8×），按住鼠标中键拖动画布，双击复位，`Esc` 关闭，`←/→` 切换。图片使用最长边 1600px 的预览缓存；首次打开先显示原图并在后台生成缓存，加载中显示动画。大图不会再创建永久合成层。
 - **文本预览**：txt/md/json/代码/字幕等文本类型在独立的全页阅读器中打开，支持滚动；其他类型仍显示信息页并可调用默认程序。
-- **MCP 自动接入**：MCP 客户端把命令配置为 `AnyFile.bat --mcp`，打开工具时由客户端自动拉起 stdio 服务，无需单独启动 bat；普通双击 `AnyFile.bat` 仍打开桌面窗口。
+- **MCP 自动接入**：MCP 合并进 Flask 网页后端，启动 AnyFile 后 `/mcp`（Streamable HTTP）自动可用；客户端直接连 `http://127.0.0.1:8848/mcp`，不需要单独 bat 或独立进程。
 - **默认程序**：设置里可以按基础分类分别指定打开程序；未配置或程序失效时自动回退到系统默认程序。右键菜单额外提供「使用系统默认程序打开」，用于绕过分类配置。
 - **顶栏扩展菜单**：竖向三点菜单提供「记住上次播放」「记住资源视图页面」「双击使用默认程序打开」三个开关。前两项默认开启；「记住资源视图页面」保存分类、页码、标签筛选、选中文件和滚动位置。
 - **桌面外壳**：左侧“分类”与右侧“详情”都是 `QDockWidget`，可拖动、浮动、关闭，并记住窗口与面板布局。
@@ -52,7 +52,8 @@ AnyFile/
 ├─ anyfile/
 │  ├─ __init__.py         # create_app、Flask 页面与全部 HTTP API
 │  ├─ agent.py            # /api/agent HTTP Agent API
-│  ├─ mcp_server.py       # MCP stdio Server
+│  ├─ mcp_http.py         # MCP Streamable HTTP 路由（随 Flask 启动）
+│  ├─ mcp_server.py       # MCP 工具定义 / Organizer / 协议核心
 │  ├─ config.py           # 路径、文件分类、MIME、数据目录回退
 │  ├─ db.py               # SQLite schema / 迁移 / CRUD
 │  ├─ library.py          # 递归扫描 / 元数据 / 缩略图 / 预览 / 打开文件
@@ -254,7 +255,7 @@ $env:PYTHONIOENCODING='utf-8'
 AnyFile 提供两种给 Agent 整理分类和标签的接入方式：
 
 - **HTTP Agent API**：`/api/agent/...`，支持概览、文件检索、批量创建/改名/删除分类和标签、`dry_run` 预览；详见 [docs/AGENT_API.md](docs/AGENT_API.md)；
-- **MCP Server**：`anyfile/mcp_server.py`，stdio 协议，暴露 `overview`、`list_files`、`assign_category`、`assign_tag` 等工具；MCP 客户端用 `AnyFile.bat --mcp` 即可拉起，不需要单独 bat，配置和工具说明见 [docs/AGENT_MCP.md](docs/AGENT_MCP.md)。
+- **MCP Server**：`anyfile/mcp_http.py` 在同一个 Flask 后端提供 `/mcp`（Streamable HTTP），随 AnyFile 启动；暴露 `overview`、`list_files`、`assign_category`、`assign_tag` 等工具，不需要单独 bat 或进程。配置和工具说明见 [docs/AGENT_MCP.md](docs/AGENT_MCP.md)。
 
 ## 数据位置
 
@@ -290,7 +291,8 @@ AnyFile 提供两种给 Agent 整理分类和标签的接入方式：
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/health` | 健康检查 |
+| GET | `/api/health` | 健康检查（含 `mcp` 路径） |
+| POST/GET/DELETE | `/mcp` | MCP Streamable HTTP（随 Flask 服务启动） |
 | GET | `/api/files?refresh=1` | 扫描并返回全部文件（含分类、大小、时长、缩略图/预览地址） |
 | GET | `/api/scan-status` | 后台扫描进度 |
 | GET | `/api/file/<id>` | 单文件详情 |

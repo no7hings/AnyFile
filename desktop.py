@@ -5163,6 +5163,7 @@ def main(argv: list[str] | None = None) -> int:
     thread.start()
 
     base_url = f"http://127.0.0.1:{port}"
+    print(f"[mcp] {base_url}/mcp", flush=True)
 
     ui_scale = configured_ui_scale()
     follow_system = configured_follow_system()
