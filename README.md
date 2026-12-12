@@ -430,3 +430,8 @@ dist\AnyFile\_internal\
 第一次打包需要联网安装 PyInstaller，之后会复用。输出是目录形式而不是单文件，启动更快；分发时需要把整个 `dist\AnyFile` 文件夹一起复制。
 
 用户数据仍然保存在 `%USERPROFILE%\.any-file`，不会写进 EXE 目录。首次运行会在 EXE 同目录创建空的 `资源文件夹`，也可以在设置里添加自己的资源目录。
+
+## License
+
+本项目采用 MIT License，详见 [LICENSE](LICENSE)。
+
