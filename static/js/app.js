@@ -738,7 +738,17 @@ createApp({
         const data = await response.json();
         const selectedId = this.selected?.id;
         const currentId = this.current?.id;
-        this.items = Array.isArray(data.items) ? data.items : [];
+        const previousItems = new Map(this.items.map((item) => [item.id, item]));
+        const incomingItems = Array.isArray(data.items) ? data.items : [];
+        this.items = incomingItems.map((item) => {
+          const previous = previousItems.get(item.id);
+          if (previous && previous.thumb && previous.thumb === item.thumb) {
+            // 静默刷新时浏览器不会对相同 src 重新触发 load；继承已加载状态，避免缩略图变透明。
+            if (previous.thumbLoaded) item.thumbLoaded = true;
+            if (previous.thumbFailed) item.thumbFailed = true;
+          }
+          return item;
+        });
         this.pruneTagFilters();
         const validIds = this.selectedIds.filter((id) => this.items.some((item) => item.id === id));
         this.selectedIds = validIds;
