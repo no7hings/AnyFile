@@ -41,7 +41,7 @@
   <header class="topbar">
 
     <div class="toolbar-shell">
-      <div class="toolbar" ref="toolbar" @scroll="updateToolbarArrows">
+      <div class="toolbar" ref="toolbar" @scroll="onToolbarScroll">
       <label class="search">
         <svg class="icon"><use href="#i-search"></use></svg>
         <input v-model.trim="queryInput" type="search" @input="queueQuery" placeholder="搜索文件名、文件夹或类型…" spellcheck="false" aria-label="搜索文件">
@@ -52,34 +52,38 @@
 
       <div class="sort-pair">
       <div class="sort" ref="sortBox">
-        <button class="sort-trigger" type="button" :aria-expanded="sortOpen" aria-label="排序方式" @click.stop="sortOpen = !sortOpen">
+        <button class="sort-trigger" type="button" :aria-expanded="sortOpen" aria-label="排序方式" @click.stop="toggleSortMenu">
           <span>排序</span>
           <strong>{{ sortLabel }}</strong>
           <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"></use></svg>
         </button>
-        <ul class="sort-menu" v-if="sortOpen">
-          <li v-for="option in sortOptions" :key="option.value">
-            <button type="button" :class="{ active: sort === option.value }" @click.stop="chooseSort(option.value)">
-              {{ option.label }}
-            </button>
-          </li>
-        </ul>
+        <teleport to="body">
+          <ul class="sort-menu" v-if="sortOpen" :style="sortMenuStyle" @click.stop>
+            <li v-for="option in sortOptions" :key="option.value">
+              <button type="button" :class="{ active: sort === option.value }" @click.stop="chooseSort(option.value)">
+                {{ option.label }}
+              </button>
+            </li>
+          </ul>
+        </teleport>
       </div>
 
       <div class="sort group" ref="groupBox">
         <button class="icon-btn group-btn" :class="{ active: groupBy !== 'none' }" type="button"
           :aria-expanded="groupOpen" :title="'分组：' + groupLabel" aria-label="分组方式"
-          @click.stop="groupOpen = !groupOpen">
+          @click.stop="toggleGroupMenu">
           <svg class="icon"><use href="#i-group"></use></svg>
           <span>分组</span>
         </button>
-        <ul class="sort-menu group-menu" v-if="groupOpen">
-          <li v-for="option in groupOptions" :key="option.value">
-            <button type="button" :class="{ active: groupBy === option.value }" @click.stop="chooseGroup(option.value)">
-              {{ option.label }}
-            </button>
-          </li>
-        </ul>
+        <teleport to="body">
+          <ul class="sort-menu group-menu" v-if="groupOpen" :style="groupMenuStyle" @click.stop>
+            <li v-for="option in groupOptions" :key="option.value">
+              <button type="button" :class="{ active: groupBy === option.value }" @click.stop="chooseGroup(option.value)">
+                {{ option.label }}
+              </button>
+            </li>
+          </ul>
+        </teleport>
       </div>
 
       </div>

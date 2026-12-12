@@ -93,8 +93,10 @@ createApp({
       queryInput: "",
       sort: "name",
       sortOpen: false,
+      sortMenuStyle: { top: "0px", right: "0px" },
       groupBy: "none",
       groupOpen: false,
+      groupMenuStyle: { top: "0px", right: "0px" },
       toolbarOverflow: false,
       toolbarCanLeft: false,
       toolbarCanRight: false,
@@ -1826,6 +1828,46 @@ createApp({
       this.scheduleSaveUiState();
     },
 
+    toggleSortMenu() {
+      if (this.sortOpen) {
+        this.sortOpen = false;
+        return;
+      }
+      this.positionSortMenu();
+      this.groupOpen = false;
+      this.sortOpen = true;
+    },
+
+    positionSortMenu() {
+      const box = this.$refs.sortBox;
+      if (!box) return;
+      const rect = box.getBoundingClientRect();
+      this.sortMenuStyle = {
+        top: `${Math.round(rect.bottom + 6)}px`,
+        right: `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`,
+      };
+    },
+
+    toggleGroupMenu() {
+      if (this.groupOpen) {
+        this.groupOpen = false;
+        return;
+      }
+      this.positionGroupMenu();
+      this.sortOpen = false;
+      this.groupOpen = true;
+    },
+
+    positionGroupMenu() {
+      const box = this.$refs.groupBox;
+      if (!box) return;
+      const rect = box.getBoundingClientRect();
+      this.groupMenuStyle = {
+        top: `${Math.round(rect.bottom + 6)}px`,
+        right: `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`,
+      };
+    },
+
     chooseSort(value) {
       this.sort = value;
       this.sortOpen = false;
@@ -1845,7 +1887,15 @@ createApp({
       const overflow = el.scrollWidth > el.clientWidth + 2;
       this.toolbarOverflow = overflow;
       if (!overflow && el.scrollLeft !== 0) el.scrollLeft = 0;
+      if (this.sortOpen) this.positionSortMenu();
+      if (this.groupOpen) this.positionGroupMenu();
       this.$nextTick(this.updateToolbarArrows);
+    },
+
+    onToolbarScroll() {
+      this.sortOpen = false;
+      this.groupOpen = false;
+      this.updateToolbarArrows();
     },
 
     updateToolbarArrows() {
