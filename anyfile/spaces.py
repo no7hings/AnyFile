@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import threading
 import time
 import uuid
@@ -184,6 +185,66 @@ class SpaceManager:
             self._data["spaces"].append(entry)
             self._save_registry()
             return {"id": space_id, "name": name, "active": False}
+
+    def rename_space(self, space_id: str, name: str) -> dict:
+        name = str(name or "").strip()[:MAX_SPACE_NAME]
+        if not name:
+            raise ValueError("空间名称不能为空")
+        with self._lock:
+            target = next(
+                (space for space in self._data["spaces"] if space["id"] == space_id),
+                None,
+            )
+            if target is None:
+                raise KeyError(space_id)
+            if any(
+                space["id"] != space_id and space["name"] == name
+                for space in self._data["spaces"]
+            ):
+                raise ValueError("已有同名空间")
+            target["name"] = name
+            self._save_registry()
+            return {"id": space_id, "name": name, "active": space_id == self.active_id}
+
+    def delete_space(self, space_id: str) -> dict:
+        if space_id == DEFAULT_SPACE_ID:
+            raise ValueError("默认空间不能删除")
+        with self._lock:
+            target = next(
+                (space for space in self._data["spaces"] if space["id"] == space_id),
+                None,
+            )
+            if target is None:
+                raise KeyError(space_id)
+            directory = self.space_dir(space_id)
+            library = self._libraries.pop(space_id, None)
+            if library is not None:
+                library.close()
+            if directory.exists():
+                trash = self.base_dir / "spaces-trash"
+                trash.mkdir(parents=True, exist_ok=True)
+                destination = trash / f"{space_id}-{time.strftime('%Y%m%d-%H%M%S')}"
+                try:
+                    shutil.move(str(directory), str(destination))
+                except OSError:
+                    try:
+                        self._libraries[space_id] = self._open_space(space_id)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    raise
+            self._data["spaces"] = [
+                space for space in self._data["spaces"] if space["id"] != space_id
+            ]
+            if self.active_id == space_id:
+                self.active_id = DEFAULT_SPACE_ID
+                self._data["active"] = DEFAULT_SPACE_ID
+                self._get_library(DEFAULT_SPACE_ID)
+            self._save_registry()
+            return {
+                "id": space_id,
+                "active": self.active_id,
+                "active_name": self.active_name(),
+            }
 
     def activate(self, space_id: str) -> dict:
         with self._lock:

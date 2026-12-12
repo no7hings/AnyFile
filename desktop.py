@@ -190,6 +190,7 @@ QTreeWidget::branch:hover { background: transparent; }
 QTreeWidget::branch:selected { background: transparent; }
 
 QLabel#dockHint { color: #8f8f96; font-size: 11px; }
+QLabel#spaceContext { background: rgba(184,169,221,0.12); border: 1px solid rgba(184,169,221,0.30); border-radius: 5px; padding: 8px 10px; color: #e9e1fa; font-size: 13px; font-weight: 600; }
 QLabel#dockSection { color: #8f8f96; font-size: 11px; padding-left: 4px; }
 QToolButton#tagAdd { border: none; background: transparent; color: #8f8f96; font-size: 14px; padding: 0 4px; min-width: 20px; min-height: 20px; border-radius: 4px; }
 QToolButton#tagAdd:hover { background: rgba(255,255,255,0.07); color: #ffffff; }
@@ -3254,12 +3255,15 @@ class SettingsDialog(QDialog):
         self.stack = QStackedWidget()
         body.addWidget(self.stack, 1)
 
-        self._add_page("资源目录", self._build_roots_page())
+        self.spaces_page_index = self._add_page("空间管理", self._build_spaces_page())
+        roots_page = self._build_roots_page()
+        self.roots_page_index = self._add_page("资源目录", roots_page)
         self._add_page("基础分类", self._build_categories_page())
         self._add_page("默认程序", self._build_default_apps_page())
         self._add_page("界面", self._build_interface_page())
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
-        self.nav.setCurrentRow(0)
+        self.nav.currentRowChanged.connect(self._on_settings_page_changed)
+        self.nav.setCurrentRow(self.spaces_page_index)
 
         layout.addLayout(body, 1)
 
@@ -3270,12 +3274,200 @@ class SettingsDialog(QDialog):
         bottom.addWidget(close_button)
         layout.addLayout(bottom)
 
+        self.refresh_spaces()
         self.refresh_roots()
         self.load_categories()
 
-    def _add_page(self, title: str, widget: QWidget) -> None:
+    def _add_page(self, title: str, widget: QWidget) -> int:
         self.nav.addItem(title)
         self.stack.addWidget(widget)
+        return self.nav.count() - 1
+
+    def _on_settings_page_changed(self, index: int) -> None:
+        if index == getattr(self, "spaces_page_index", -1):
+            self.refresh_spaces()
+        elif index == getattr(self, "roots_page_index", -1):
+            self.refresh_roots()
+
+    # ------------------------------------------------------------ 空间
+
+    def _build_spaces_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+
+        hint = QLabel(
+            "每个空间使用独立数据库，拥有自己的资源目录、分类和标签；切换空间不会移动或删除任何文件。"
+        )
+        hint.setObjectName("dockHint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        self.spaces_list = QListWidget()
+        self.spaces_list.setObjectName("settingsSpaces")
+        self.spaces_list.itemDoubleClicked.connect(lambda _item: self.manage_selected_space_roots())
+        layout.addWidget(self.spaces_list, 1)
+
+        first_row = QHBoxLayout()
+        create_button = QPushButton("新建空间…")
+        create_button.clicked.connect(self.create_space_from_settings)
+        first_row.addWidget(create_button)
+        rename_button = QPushButton("重命名…")
+        rename_button.clicked.connect(self.rename_selected_space)
+        first_row.addWidget(rename_button)
+        first_row.addStretch(1)
+        layout.addLayout(first_row)
+
+        second_row = QHBoxLayout()
+        activate_button = QPushButton("设为当前空间")
+        activate_button.clicked.connect(self.activate_selected_space)
+        second_row.addWidget(activate_button)
+        roots_button = QPushButton("管理资源目录")
+        roots_button.clicked.connect(self.manage_selected_space_roots)
+        second_row.addWidget(roots_button)
+        second_row.addStretch(1)
+        delete_button = QPushButton("删除空间…")
+        delete_button.clicked.connect(self.delete_selected_space)
+        second_row.addWidget(delete_button)
+        layout.addLayout(second_row)
+        return page
+
+    def _selected_space(self) -> dict | None:
+        item = self.spaces_list.currentItem() if hasattr(self, "spaces_list") else None
+        if item is None:
+            return None
+        return {
+            "id": str(item.data(Qt.UserRole) or ""),
+            "name": item.text().replace("（当前）", "").strip(),
+        }
+
+    def refresh_spaces(self) -> None:
+        try:
+            with urllib.request.urlopen(
+                f"{self.window.base_url}/api/spaces", timeout=6
+            ) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except Exception:  # noqa: BLE001
+            return
+        active = str(data.get("active") or "default")
+        active_name = str(data.get("active_name") or "默认空间")
+        self.setWindowTitle(f"AnyFile 设置 · 当前空间：{active_name}")
+        current = self._selected_space()
+        self.spaces_list.blockSignals(True)
+        self.spaces_list.clear()
+        selected_row = 0
+        for index, space in enumerate(data.get("spaces") or []):
+            label = str(space.get("name") or "")
+            if space.get("id") == active:
+                label += "（当前）"
+                selected_row = index
+            item = QListWidgetItem(label)
+            item.setData(Qt.UserRole, str(space.get("id") or ""))
+            self.spaces_list.addItem(item)
+            if current and current.get("id") == space.get("id"):
+                selected_row = index
+            elif current and current.get("id") and space.get("id") == active:
+                pass
+        self.spaces_list.blockSignals(False)
+        if self.spaces_list.count():
+            self.spaces_list.setCurrentRow(min(selected_row, self.spaces_list.count() - 1))
+        self._update_roots_space_hint()
+
+    def create_space_from_settings(self) -> None:
+        name, ok = QInputDialog.getText(self, "新建空间", "空间名称：")
+        if not ok or not name.strip():
+            return
+        try:
+            request = urllib.request.Request(
+                f"{self.window.base_url}/api/spaces",
+                data=json.dumps({"name": name.strip()}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=8) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "新建空间失败", str(exc))
+            return
+        space = data.get("space") or {}
+        self.refresh_spaces()
+        if space.get("id"):
+            self.window.activate_space(str(space["id"]))
+        self.refresh_spaces()
+        self.nav.setCurrentRow(self.roots_page_index)
+
+    def rename_selected_space(self) -> None:
+        space = self._selected_space()
+        if not space or not space.get("id"):
+            return
+        name, ok = QInputDialog.getText(
+            self, "重命名空间", "空间名称：", text=space.get("name", "")
+        )
+        if not ok or not name.strip():
+            return
+        try:
+            request = urllib.request.Request(
+                f"{self.window.base_url}/api/spaces/{space['id']}",
+                data=json.dumps({"name": name.strip()}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="PUT",
+            )
+            urllib.request.urlopen(request, timeout=8).read()
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "重命名失败", str(exc))
+            return
+        self.refresh_spaces()
+        if space.get("name") == self.window._space_name:
+            self.window.activate_space(space["id"])
+
+    def activate_selected_space(self) -> None:
+        space = self._selected_space()
+        if not space or not space.get("id"):
+            return
+        self.window.activate_space(space["id"])
+        self.refresh_spaces()
+
+    def manage_selected_space_roots(self) -> None:
+        space = self._selected_space()
+        if not space or not space.get("id"):
+            return
+        self.window.activate_space(space["id"])
+        self.refresh_spaces()
+        self.refresh_roots()
+        self.nav.setCurrentRow(self.roots_page_index)
+
+    def delete_selected_space(self) -> None:
+        space = self._selected_space()
+        if not space or not space.get("id"):
+            return
+        if space["id"] == "default":
+            QMessageBox.information(self, "无法删除", "默认空间不能删除。")
+            return
+        answer = QMessageBox.question(
+            self,
+            "删除空间",
+            f"确定删除空间「{space.get('name', '')}」吗？\n\n"
+            "空间的数据库和缓存会移到回收目录，分类和标签会一起删除；"
+            "不会删除任何磁盘资源文件。",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        active = space.get("name") == self.window._space_name
+        try:
+            request = urllib.request.Request(
+                f"{self.window.base_url}/api/spaces/{space['id']}",
+                method="DELETE",
+            )
+            urllib.request.urlopen(request, timeout=10).read()
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "删除空间失败", str(exc))
+            return
+        if active:
+            self.window.activate_space("default")
+        self.refresh_spaces()
 
     # ------------------------------------------------------------ 资源目录
 
@@ -3285,7 +3477,22 @@ class SettingsDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        hint = QLabel("每个目录是一张可折叠卡片：右侧开关控制显示/扫描，展开后可直接配置扩展名过滤。")
+        self.roots_space_hint = QLabel("当前正在配置空间：默认空间")
+        self.roots_space_hint.setObjectName("spaceContext")
+        self.roots_space_hint.setAttribute(Qt.WA_StyledBackground, True)
+        self.roots_space_hint.setWordWrap(True)
+        self.roots_space_hint.setStyleSheet(
+            "background: rgba(184,169,221,0.16);"
+            "border: 1px solid rgba(184,169,221,0.45);"
+            "border-radius: 5px;"
+            "padding: 8px 10px;"
+            "color: #e9e1fa;"
+            "font-size: 13px;"
+            "font-weight: 600;"
+        )
+        layout.addWidget(self.roots_space_hint)
+
+        hint = QLabel("每个目录是一张可折叠卡片：右侧开关控制显示/扫描，展开后可直接配置扩展名过滤。要切换配置目标，请回到「空间管理」。")
         hint.setObjectName("dockHint")
         hint.setWordWrap(True)
         layout.addWidget(hint)
@@ -3340,6 +3547,23 @@ class SettingsDialog(QDialog):
             card = RootCard(self, root)
             self.roots_layout.insertWidget(self.roots_layout.count() - 1, card)
             self.root_cards.append(card)
+        self._update_roots_space_hint()
+
+    def _update_roots_space_hint(self) -> None:
+        if not hasattr(self, "roots_space_hint"):
+            return
+        try:
+            with urllib.request.urlopen(
+                f"{self.window.base_url}/api/spaces", timeout=5
+            ) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except Exception:  # noqa: BLE001
+            data = {}
+        name = str(data.get("active_name") or "默认空间")
+        self.roots_space_hint.setText(
+            f"当前正在配置空间：{name}\n资源目录只属于这个空间。"
+        )
+        self.setWindowTitle(f"AnyFile 设置 · 当前空间：{name}")
 
     def add_root(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "选择资源目录", str(self.window.root))
@@ -4617,6 +4841,7 @@ class AnyFileWindow(QMainWindow):
         if spaces:
             self.space_menu.addSeparator()
         self.space_menu.addAction("新建空间…", self.create_space_dialog)
+        self.space_menu.addAction("空间管理…", self.open_settings)
 
     def activate_space(self, space_id: str) -> None:
         if not space_id:

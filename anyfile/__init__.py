@@ -215,6 +215,37 @@ def create_app(root: Path | None = None) -> Flask:
             return jsonify(ok=False, error=str(exc)), 400
         return jsonify(ok=True, space=space, spaces=library.list_spaces())
 
+    @app.put("/api/spaces/<space_id>")
+    def api_rename_space(space_id: str):
+        payload = request.get_json(silent=True) or {}
+        try:
+            space = library.rename_space(space_id, str(payload.get("name") or ""))
+        except KeyError:
+            return jsonify(ok=False, error="空间不存在"), 404
+        except ValueError as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+        return jsonify(
+            ok=True,
+            space=space,
+            spaces=library.list_spaces(),
+            active_name=library.active_name(),
+        )
+
+    @app.delete("/api/spaces/<space_id>")
+    def api_delete_space(space_id: str):
+        try:
+            result = library.delete_space(space_id)
+        except KeyError:
+            return jsonify(ok=False, error="空间不存在"), 404
+        except ValueError as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+        return jsonify(
+            ok=True,
+            active=result["active"],
+            active_name=result["active_name"],
+            spaces=library.list_spaces(),
+        )
+
     @app.post("/api/spaces/<space_id>/activate")
     def api_activate_space(space_id: str):
         try:

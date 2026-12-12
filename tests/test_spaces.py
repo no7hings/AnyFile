@@ -46,6 +46,24 @@ class SpaceManagerTests(unittest.TestCase):
             finally:
                 manager.close()
 
+    def test_rename_delete_and_default_protection(self) -> None:
+        with patch("anyfile.spaces.ensure_data_dir", return_value=self.data):
+            manager = SpaceManager(initial_root=self.root)
+            try:
+                space = manager.create_space("临时空间")
+                manager.rename_space(space["id"], "改名空间")
+                manager.activate(space["id"])
+                result = manager.delete_space(space["id"])
+                self.assertEqual(result["active"], "default")
+                self.assertFalse(
+                    (self.data / "spaces" / space["id"]).exists()
+                )
+                self.assertTrue(any((self.data / "spaces-trash").iterdir()))
+                with self.assertRaises(ValueError):
+                    manager.delete_space("default")
+            finally:
+                manager.close()
+
     def test_duplicate_space_name_is_rejected(self) -> None:
         with patch("anyfile.spaces.ensure_data_dir", return_value=self.data):
             manager = SpaceManager(initial_root=self.root)
