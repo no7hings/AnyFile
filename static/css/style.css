@@ -1138,6 +1138,25 @@ html[data-theme="light"] .more-toggle:hover {
   box-shadow: 0 10px 34px -8px rgba(70, 55, 110, 0.85);
 }
 
+.card.kind-video .play-hit {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: none;
+}
+
+.card.kind-video:hover .play-hit,
+.card.kind-video:focus-within .play-hit {
+  pointer-events: auto;
+}
+
+.card.kind-video .play-hit:focus-visible {
+  outline: none;
+}
+
 .card.kind-video .hover-action .icon {
   width: 104px;
   height: 104px;

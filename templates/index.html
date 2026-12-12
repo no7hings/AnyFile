@@ -204,7 +204,14 @@
             <span class="badge right" v-if="item.duration && item.kind !== 'image'">{{ fmtDuration(item.duration) }}</span>
 
             <span class="hover-action" v-if="item.kind === 'video'">
-              <svg class="icon"><use href="#i-play"></use></svg>
+              <button
+                class="play-hit"
+                type="button"
+                :aria-label="'播放 ' + item.name"
+                @click.stop="open(item)"
+              >
+                <svg class="icon"><use href="#i-play"></use></svg>
+              </button>
             </span>
             <span class="hover-action" v-else-if="item.kind === 'image'">
               <svg class="icon"><use href="#i-eye"></use></svg>
