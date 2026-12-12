@@ -447,6 +447,30 @@ class Library:
         self._roots = self._load_roots()
         return self.root
 
+    @staticmethod
+    def normalize_root_filter(value) -> dict:
+        """标准化目录过滤规则：目前支持 include_ext（不带点的扩展名列表）。"""
+        if isinstance(value, str):
+            try:
+                value = json.loads(value or "{}")
+            except (TypeError, ValueError):
+                value = {}
+        if not isinstance(value, dict):
+            return {}
+        raw = value.get("include_ext", value.get("extensions", []))
+        if isinstance(raw, str):
+            parts = raw.split(",")
+        elif isinstance(raw, list):
+            parts = [str(part) for part in raw]
+        else:
+            parts = []
+        extensions = []
+        for part in parts:
+            ext = part.strip().lower().lstrip(".")
+            if ext and ext not in extensions:
+                extensions.append(ext)
+        return {"include_ext": extensions} if extensions else {}
+
     def roots_payload(self) -> list[dict]:
         result = []
         for row in self.db.roots():
@@ -457,6 +481,7 @@ class Library:
                 "name": path.name or row["path"],
                 "exists": path.is_dir(),
                 "hidden": bool(row.get("hidden")),
+                "filter": self.normalize_root_filter(row.get("filter")),
             })
         return result
 
@@ -467,9 +492,19 @@ class Library:
         self.invalidate()
         return True
 
-    def add_root(self, path: Path) -> dict:
+    def set_root_filter(self, root_id: int, value) -> bool:
+        normalized = self.normalize_root_filter(value)
+        if not self.db.set_root_filter(root_id, json.dumps(normalized, ensure_ascii=False)):
+            return False
+        self.invalidate()
+        return True
+
+    def add_root(self, path: Path, filter_value=None) -> dict:
         resolved = Path(path).expanduser().resolve()
-        self.db.add_root(str(resolved))
+        normalized = self.normalize_root_filter(filter_value)
+        root_id = self.db.add_root(str(resolved), json.dumps(normalized, ensure_ascii=False))
+        if normalized:
+            self.db.set_root_filter(root_id, json.dumps(normalized, ensure_ascii=False))
         self.db.set_setting("roots_initialized", "1")
         self._roots = self.db.root_paths()
         self.invalidate()
@@ -589,7 +624,10 @@ class Library:
         def process_files(root: str, paths: list[Path]) -> None:
             root_path = Path(root)
             local: list[dict] = []
+            allowed_ext = root_filters.get(root)
             for path in paths:
+                if allowed_ext and extension_of(path.name).lstrip(".") not in allowed_ext:
+                    continue
                 try:
                     stat = path.stat()
                     key = str(path.resolve()).lower()
@@ -666,6 +704,13 @@ class Library:
                             pending[0] -= 1
                             if pending[0] == 0:
                                 condition.notify_all()
+
+        root_filters: dict[str, set[str]] = {}
+        for row in self.db.roots():
+            normalized = self.normalize_root_filter(row.get("filter"))
+            extensions = set(normalized.get("include_ext") or [])
+            if extensions:
+                root_filters[str(row["path"])] = extensions
 
         worker_count = max(4, min(16, (os.cpu_count() or 4) * 2))
         threads = [threading.Thread(target=worker, daemon=True) for _ in range(worker_count)]

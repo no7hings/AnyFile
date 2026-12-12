@@ -51,6 +51,7 @@ DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `s
 | `overview` | 基础分类、自定义分类树、标签及数量 |
 | `list_roots` | 列出资源目录 |
 | `add_root` | 添加本地资源目录（如 `F:\video\film`） |
+| `update_root` | 修改目录隐藏状态或扩展名白名单 |
 | `remove_root` | 移除资源目录，不删除磁盘文件 |
 | `scan_library` | 扫描全部资源目录，大目录需要较长等待 |
 | `list_files` | 按关键词 / 分类 / 标签 / 类型列出文件，拿到文件 ID |
@@ -95,7 +96,8 @@ DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `s
 MCP 是“整理归档”的工具层，不是文件操作层：
 
 - **不会移动、重命名或删除磁盘文件**；
-- `add_root` / `remove_root` 只增删索引里的资源目录记录，不碰目录内容；
+- `add_root` / `update_root` / `remove_root` 只增删索引里的资源目录记录，不碰目录内容；
+- 目录可设置扩展名白名单，例如只把 `mkv/mp4` 加入索引；原始文件仍在磁盘上；
 - 删除分类/标签只删除 AnyFile 的归档关系，不删除文件；
 - 所有分类/标签/备注/别名变更只写 SQLite，并自动递增 revision 让 UI 实时刷新；
 - 写库前有启动自动备份（`~/.any-file/backups/`），批量操作可先用 `dry_run` 预览；

@@ -385,17 +385,24 @@ def create_agent_api(library: Library) -> Blueprint:
         path = Path(raw).expanduser()
         if not path.is_dir():
             return jsonify(ok=False, error="目录不存在或不可访问"), 400
-        library.add_root(path)
+        library.add_root(path, payload.get("filter"))
         return jsonify(ok=True, roots=library.roots_payload())
 
     @bp.put("/roots/<int:root_id>")
     def update_root(root_id: int):
         payload = request.get_json(silent=True) or {}
+        changed = False
         hidden = payload.get("hidden")
-        if not isinstance(hidden, bool):
-            return jsonify(ok=False, error="hidden 必须是布尔值"), 400
-        if not library.set_root_hidden(root_id, hidden):
-            return jsonify(ok=False, error="目录不存在"), 404
+        if isinstance(hidden, bool):
+            if not library.set_root_hidden(root_id, hidden):
+                return jsonify(ok=False, error="目录不存在"), 404
+            changed = True
+        if "filter" in payload:
+            if not library.set_root_filter(root_id, payload.get("filter")):
+                return jsonify(ok=False, error="目录不存在"), 404
+            changed = True
+        if not changed:
+            return jsonify(ok=False, error="hidden 或 filter 至少提供一个"), 400
         return jsonify(ok=True, roots=library.roots_payload())
 
     @bp.delete("/roots/<int:root_id>")

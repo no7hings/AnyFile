@@ -102,7 +102,7 @@ except ImportError:  # pragma: no cover - 仅在缺少 QtMultimedia 时触发
 from werkzeug.serving import make_server
 
 from anyfile import __version__, create_app
-from anyfile.config import KIND_LABELS, data_dir, media_root_from_env
+from anyfile.config import EXTENSIONS, KIND_LABELS, data_dir, media_root_from_env
 
 APP_NAME = "AnyFile"
 
@@ -3027,6 +3027,61 @@ class PlayerWindow(QDialog):
         event.accept()
 
 
+class RootFilterDialog(QDialog):
+    """按扩展名过滤单个资源目录。"""
+
+    def __init__(self, parent, path: str, extensions: list[str]):
+        super().__init__(parent)
+        self.setWindowTitle("资源目录过滤")
+        self.resize(520, 260)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
+        label = QLabel(f"目录：{path}")
+        label.setWordWrap(True)
+        layout.addWidget(label)
+        hint = QLabel("只列出这些扩展名；留空表示显示全部。多个扩展名用逗号分隔。")
+        hint.setObjectName("dockHint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        self.input = QLineEdit(", ".join(extensions))
+        self.input.setPlaceholderText("例如 mkv, mp4, avi")
+        layout.addWidget(self.input)
+        quick = QHBoxLayout()
+        quick.setSpacing(6)
+        for kind in ("video", "image", "audio", "document", "code", "archive"):
+            button = QPushButton(KIND_LABELS.get(kind, kind))
+            button.clicked.connect(lambda checked=False, k=kind: self._fill_kind(k))
+            quick.addWidget(button)
+        clear = QPushButton("全部")
+        clear.clicked.connect(self.input.clear)
+        quick.addWidget(clear)
+        quick.addStretch(1)
+        layout.addLayout(quick)
+        layout.addStretch(1)
+        footer = QHBoxLayout()
+        footer.addStretch(1)
+        cancel = QPushButton("取消")
+        save = QPushButton("保存并扫描")
+        save.setObjectName("primary")
+        cancel.clicked.connect(self.reject)
+        save.clicked.connect(self.accept)
+        footer.addWidget(cancel)
+        footer.addWidget(save)
+        layout.addLayout(footer)
+
+    def _fill_kind(self, kind: str) -> None:
+        self.input.setText(", ".join(sorted(EXTENSIONS.get(kind, set()))))
+
+    def values(self) -> list[str]:
+        result = []
+        for part in self.input.text().split(","):
+            ext = part.strip().lower().lstrip(".")
+            if ext and ext not in result:
+                result.append(ext)
+        return result
+
+
 class SettingsDialog(QDialog):
     """设置面板：左侧分区，右侧内容，方便继续扩展新的设置页。"""
 
@@ -3095,11 +3150,14 @@ class SettingsDialog(QDialog):
         row = QHBoxLayout()
         add_button = QPushButton("添加目录…")
         add_button.clicked.connect(self.add_root)
+        filter_button = QPushButton("过滤扩展名…")
+        filter_button.clicked.connect(self.edit_root_filter)
         remove_button = QPushButton("移除")
         remove_button.clicked.connect(self.remove_root)
         open_button = QPushButton("在资源管理器中打开")
         open_button.clicked.connect(self.open_root)
         row.addWidget(add_button)
+        row.addWidget(filter_button)
         row.addWidget(remove_button)
         row.addWidget(open_button)
         row.addStretch(1)
@@ -3121,6 +3179,12 @@ class SettingsDialog(QDialog):
                     label += "（不可用）"
                 if root.get("hidden"):
                     label += "（已隐藏）"
+                extensions = (root.get("filter") or {}).get("include_ext") or []
+                if extensions:
+                    preview = ", ".join(extensions[:5])
+                    if len(extensions) > 5:
+                        preview += f" 等 {len(extensions)} 项"
+                    label += f"（仅 {preview}）"
                 item = QListWidgetItem(label)
                 item.setData(Qt.UserRole, root)
                 item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
@@ -3167,6 +3231,31 @@ class SettingsDialog(QDialog):
             urllib.request.urlopen(request, timeout=10).read()
         except Exception as exc:  # noqa: BLE001
             QMessageBox.warning(self, "添加失败", str(exc))
+            return
+        self.refresh_roots()
+        self.window.run_js("window.anyfile && window.anyfile.refresh()")
+
+    def edit_root_filter(self) -> None:
+        item = self.roots_list.currentItem()
+        if item is None:
+            return
+        root = item.data(Qt.UserRole)
+        if not root:
+            return
+        current = (root.get("filter") or {}).get("include_ext") or []
+        dialog = RootFilterDialog(self, str(root.get("path", "")), current)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        try:
+            request = urllib.request.Request(
+                f"{self.window.base_url}/api/roots/{root.get('id')}",
+                data=json.dumps({"filter": {"include_ext": dialog.values()}}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="PUT",
+            )
+            urllib.request.urlopen(request, timeout=10).read()
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "保存过滤规则失败", str(exc))
             return
         self.refresh_roots()
         self.window.run_js("window.anyfile && window.anyfile.refresh()")

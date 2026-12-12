@@ -106,7 +106,8 @@ DELETE /api/agent/roots/<id>
 ```
 
 - `POST` 只添加到索引，不移动磁盘文件；随后调用扫描接口；
-- `PUT` 的 Body 为 `{"hidden": true}`，可隐藏目录；
+- `POST` 可带 `filter`，例如 `{"filter":{"include_ext":["mkv","mp4"]}}`；
+- `PUT` 的 Body 可以是 `{"hidden": true}` 或 `{"filter":{"include_ext":["mkv","mp4"]}}`；`{"filter":{}}` 恢复全部文件；
 - `DELETE` 只移除索引关系，不删除磁盘文件。
 
 ### 7. 扫描

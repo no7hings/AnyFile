@@ -46,8 +46,30 @@ TOOLS: list[dict] = [
         "description": "把一个本地文件夹加入资源目录；只影响索引，不移动磁盘文件。加入后调用 scan_library 刷新。",
         "inputSchema": {
             "type": "object",
-            "properties": {"path": {"type": "string", "description": "绝对路径，例如 F:\\video\\film"}},
+            "properties": {
+                "path": {"type": "string", "description": "绝对路径，例如 F:\\video\\film"},
+                "filter": {
+                    "type": "object",
+                    "description": "可选扩展名白名单，例如 {\"include_ext\": [\"mkv\", \"mp4\"]}",
+                },
+            },
             "required": ["path"],
+        },
+    },
+    {
+        "name": "update_root",
+        "description": "修改资源目录的显示/隐藏状态或扩展名白名单。filter 传 {} 表示恢复全部文件。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer"},
+                "hidden": {"type": "boolean"},
+                "filter": {
+                    "type": "object",
+                    "description": "例如 {\"include_ext\": [\"mkv\", \"mp4\"]}",
+                },
+            },
+            "required": ["id"],
         },
     },
     {
@@ -251,8 +273,26 @@ class Organizer:
         path = Path(raw).expanduser()
         if not path.is_dir():
             raise ValueError(f"目录不存在或不可访问：{path}")
-        self.library.add_root(path)
+        self.library.add_root(path, arguments.get("filter"))
         return {"ok": True, "path": str(path.resolve()), "roots": self.library.roots_payload()}
+
+    def update_root(self, arguments: dict) -> dict:
+        try:
+            root_id = int(arguments.get("id"))
+        except (TypeError, ValueError):
+            raise ValueError("id 必须是整数") from None
+        changed = False
+        if isinstance(arguments.get("hidden"), bool):
+            if not self.library.set_root_hidden(root_id, arguments["hidden"]):
+                raise ValueError(f"资源目录不存在：{root_id}")
+            changed = True
+        if "filter" in arguments:
+            if not self.library.set_root_filter(root_id, arguments.get("filter")):
+                raise ValueError(f"资源目录不存在：{root_id}")
+            changed = True
+        if not changed:
+            raise ValueError("hidden 或 filter 至少提供一个")
+        return {"ok": True, "roots": self.library.roots_payload()}
 
     def remove_root(self, arguments: dict) -> dict:
         try:
@@ -563,6 +603,8 @@ class Organizer:
             return self.list_roots()
         if name == "add_root":
             return self.add_root(arguments)
+        if name == "update_root":
+            return self.update_root(arguments)
         if name == "remove_root":
             return self.remove_root(arguments)
         if name == "scan_library":
