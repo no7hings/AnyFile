@@ -31,7 +31,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    app = create_app(root=args.root)
+    try:
+        app = create_app(root=args.root)
+    except OSError as exc:
+        print(f"[AnyFile] 启动失败：{exc}", file=sys.stderr)
+        return 1
     library = app.extensions["library"]
 
     browser_host = "127.0.0.1" if args.host in {"0.0.0.0", "::"} else args.host

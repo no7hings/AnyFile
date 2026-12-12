@@ -5,7 +5,6 @@ from __future__ import annotations
 import mimetypes
 import os
 import shutil
-import tempfile
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -13,9 +12,7 @@ DEFAULT_MEDIA_ROOT = BASE_DIR / "资源文件夹"
 
 # 所有用户数据（数据库、缩略图、界面状态、WebEngine 缓存）都放在 ~/.any-file
 PREFERRED_DATA_DIR = Path.home() / ".any-file"
-LOCAL_DATA_DIR = (
-    Path(os.environ["LOCALAPPDATA"]) / "AnyFile" if os.environ.get("LOCALAPPDATA") else None
-)
+# 旧版项目内 data/ 只作为一次性迁移来源，绝不再作为运行时数据目录
 LEGACY_DATA_DIR = BASE_DIR / "data"
 _data_dir: Path | None = None
 
@@ -190,53 +187,48 @@ def _writable(path: Path) -> bool:
 
 
 def _migrate_legacy(target: Path) -> None:
-    """旧版项目内 data/ 存在时，把索引与缩略图复制到新的数据目录。"""
+    """首次使用用户目录时，把旧版项目内 data/ 的索引与图片缓存迁过去。"""
     try:
-        if target.resolve() == LEGACY_DATA_DIR.resolve():
-            return
         if (target / "anyfile.db").exists() or not (LEGACY_DATA_DIR / "anyfile.db").exists():
             return
         shutil.copy2(LEGACY_DATA_DIR / "anyfile.db", target / "anyfile.db")
-        legacy_thumbs = LEGACY_DATA_DIR / "thumbs"
-        if legacy_thumbs.is_dir():
-            shutil.copytree(legacy_thumbs, target / "thumbs", dirs_exist_ok=True)
+        for name in ("thumbs", "previews"):
+            legacy_dir = LEGACY_DATA_DIR / name
+            if legacy_dir.is_dir():
+                shutil.copytree(legacy_dir, target / name, dirs_exist_ok=True)
+        legacy_settings = LEGACY_DATA_DIR / "settings.ini"
+        if legacy_settings.is_file() and not (target / "settings.ini").exists():
+            shutil.copy2(legacy_settings, target / "settings.ini")
     except OSError:
         pass
 
 
 def data_dir() -> Path:
-    """返回可写的数据目录；~/.any-file 不可写时按顺序回退。"""
+    """返回用户数据目录。
+
+    正常运行时只使用 ~/.any-file（或测试显式设置的 ANYFILE_DATA），
+    绝不把程序目录下的 data/ 当作活动数据目录，避免清理代码时误删用户数据。
+    """
     global _data_dir
     if _data_dir is not None:
         return _data_dir
 
-    candidates: list[Path] = []
     env_value = os.environ.get("ANYFILE_DATA", "").strip()
-    if env_value:
-        candidates.append(Path(env_value).expanduser())
-    candidates.append(PREFERRED_DATA_DIR)
-    if LOCAL_DATA_DIR is not None:
-        candidates.append(LOCAL_DATA_DIR)
-    candidates.append(LEGACY_DATA_DIR)
-    candidates.append(Path(tempfile.gettempdir()) / "AnyFile")
-
-    for candidate in candidates:
-        try:
-            resolved = candidate.resolve()
-        except OSError:
-            continue
+    target = Path(env_value).expanduser() if env_value else PREFERRED_DATA_DIR
+    try:
+        resolved = target.resolve()
         if not _writable(resolved):
-            continue
-        _data_dir = resolved
-        if not env_value and resolved != PREFERRED_DATA_DIR:
-            print(
-                f"[AnyFile] 无法写入 {PREFERRED_DATA_DIR}，数据目录改用 {resolved}",
-                flush=True,
-            )
-        _migrate_legacy(resolved)
-        return resolved
+            raise OSError("目录不可写")
+    except OSError as exc:
+        raise OSError(
+            f"无法写入数据目录 {target}。AnyFile 只把数据保存在用户目录 ~/.any-file，"
+            "请检查该目录权限后重试。"
+        ) from exc
 
-    raise OSError("找不到可写的数据目录")
+    _data_dir = resolved
+    if not env_value:
+        _migrate_legacy(resolved)
+    return resolved
 
 
 def ensure_data_dir() -> Path:

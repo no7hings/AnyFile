@@ -5154,7 +5154,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     explicit_root = Path(args.root).expanduser().resolve() if args.root else None
-    app = create_app(root=explicit_root)
+    try:
+        app = create_app(root=explicit_root)
+    except OSError as exc:
+        print(f"[AnyFile] 启动失败：{exc}", file=sys.stderr)
+        return 1
     library = app.extensions["library"]
 
     port = find_port(args.port)

@@ -56,7 +56,7 @@ AnyFile/
 │  ├─ agent.py            # /api/agent HTTP Agent API
 │  ├─ mcp_http.py         # MCP Streamable HTTP 路由（随 Flask 启动）
 │  ├─ mcp_server.py       # MCP 工具定义 / Organizer / 协议核心
-│  ├─ config.py           # 路径、文件分类、MIME、数据目录回退
+│  ├─ config.py           # 路径、文件分类、MIME、用户数据目录（严格 ~/.any-file）
 │  ├─ db.py               # SQLite schema / 迁移 / CRUD
 │  ├─ library.py          # 递归扫描 / 元数据 / 缩略图 / 预览 / 打开文件
 │  ├─ pinyin.py           # 中文拼音索引
@@ -84,7 +84,7 @@ AnyFile/
 - **网页版**：`app.py` 调用 `anyfile.create_app()`，Werkzeug 单进程 threaded 服务。
 - **桌面版**：`desktop.py` 先用 `make_server("127.0.0.1", port, app, threaded=True)` 启动后台 Flask 线程，再创建 `QApplication` 和 `AnyFileWindow`，窗口里的 `QWebEngineView` 加载 `http://127.0.0.1:<port>/`；关闭窗口时 `server.shutdown()` 并等待线程退出。
 - 桌面版端口默认 8848，被占用时自动找空闲端口。不要写死 8848。
-- 所有用户数据（DB、缩略图、预览缓存、WebEngine 缓存、设置）都在 `data_dir()` 下，默认 `~/.any-file`；测试时用 `ANYFILE_DATA` 指向项目内临时目录，避免污染真实数据。
+- 所有用户数据（DB、缩略图、预览缓存、WebEngine 缓存、设置、备份）都在 `data_dir()` 下，正常运行时严格固定为 `~/.any-file`；测试时用 `ANYFILE_DATA` 指向项目内临时目录，避免污染真实数据。
 
 ### 2. 数据流
 
@@ -234,7 +234,7 @@ $env:PYTHONIOENCODING='utf-8'
 - 图片查看器在纯软件渲染下仍受图片本身尺寸影响；优先保持 1600px 预览、1× 无 transform、无全屏 blur，不要重新引入大面积实时滤镜。
 - 当前没有自动化 UI 测试，主要依赖 `compileall` + 临时服务 + `desktop.py --screenshot` + 手动交互。新增核心逻辑时尽量加纯函数/小脚本验证。
 - 分类切换的“按下锁定 + 连续两次确认”逻辑比较敏感，修改 `_apply_state()` 时跑一次“慢速按下→松开”“顶部标签切换”“程序化 setMode”三种场景。
-- `data/` 是旧版项目内数据目录，只作为兼容/回退，不要往里面写新测试数据；测试统一用 `.tmp-*` 并通过 `ANYFILE_DATA` 隔离。
+- `data/` 只是旧版迁移来源，不再是活动数据目录；不要往里面写测试数据，测试统一用 `.tmp-*` 并通过 `ANYFILE_DATA` 隔离。
 
 ## 资源目录设置
 
@@ -261,21 +261,23 @@ AnyFile 提供两种给 Agent 整理分类和标签的接入方式：
 
 ## 数据位置
 
-所有用户数据都在 `~/.any-file`（Windows 即 `C:\Users\<用户名>\.any-file`）：
+**运行时只使用用户目录**：`~/.any-file`（Windows 即 `C:\Users\<用户名>\.any-file`）。除 Python 自动生成的 `.pyc` 外，程序不会把数据库、缓存、配置或状态写到项目目录。
 
 | 文件 / 目录 | 内容 |
 | --- | --- |
 | `anyfile.db` | SQLite：资源目录、文件索引、媒体元数据、界面状态、标签、备注 |
 | `thumbs/` | 缩略图缓存 |
 | `previews/` | 图片查看器预览缓存（最长边 1600px） |
+| `backups/` | 启动时自动生成的数据库备份（最多保留 10 份） |
 | `settings.ini` | 桌面窗口/面板布局、主题、UI 缩放、播放器设置、续播位置 |
 | `webview/`、`webview-cache/` | WebEngine 的配置与缓存 |
 
 - 界面状态（分类、页码、排序、缩略图大小、静音、最后选中的文件）会随操作自动保存；可在顶栏扩展菜单关闭「记住资源视图页面」。
 - 播放续播位置保存在 `settings.ini` 的 `player/pos/<id>`；可在顶栏扩展菜单关闭「记住上次播放」。
-- 旧版项目内 `data/` 如果存在，首次启动会自动迁移到 `~/.any-file`。
-- 需要改位置时设置环境变量 `ANYFILE_DATA`。
-- 如果 `~/.any-file` 不可写（例如从受限沙箱启动），会依次回退到 `%LOCALAPPDATA%\AnyFile`、项目内 `data\`、临时目录，并在启动控制台打印实际使用的位置，不会因权限问题崩溃。
+- 旧版项目内 `data/` 如果存在且用户目录还没有数据库，首次启动会**复制**到 `~/.any-file`；复制后项目 `data/` 不再被读写，也不会被当作缓存清理。
+- `ANYFILE_DATA` 只用于自动化测试隔离，不作为普通用户的常规配置。
+- 如果 `~/.any-file` 不可写，程序会明确报错并退出，**不会**偷偷回退到项目目录或临时目录。
+- 清理项目目录时永远不要删除 `~/.any-file`；数据库启动备份在 `~/.any-file/backups/`。
 
 ## 配置
 

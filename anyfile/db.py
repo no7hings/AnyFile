@@ -93,6 +93,7 @@ class Database:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        had_database = self.path.is_file() and self.path.stat().st_size > 0
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=15)
         self._conn.row_factory = sqlite3.Row
@@ -108,6 +109,35 @@ class Database:
             self._adopt_orphan_categories()
             self._seed_quick_views()
             self._conn.commit()
+        if had_database:
+            self._backup_startup()
+
+    def _backup_startup(self) -> None:
+        """每次启动备份一次数据库，最多保留 10 份，防止误清理/迁移丢数据。"""
+        backup_dir = self.path.parent / "backups"
+        try:
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            existing = sorted(
+                backup_dir.glob("anyfile-*.db"), key=lambda item: item.stat().st_mtime
+            )
+            if existing and time.time() - existing[-1].stat().st_mtime < 6 * 3600:
+                return
+        except OSError:
+            return
+        target = backup_dir / f"anyfile-{time.strftime('%Y%m%d-%H%M%S')}.db"
+        temporary = target.with_suffix(".tmp")
+        try:
+            with self._lock:
+                with sqlite3.connect(str(temporary)) as destination:
+                    self._conn.backup(destination)
+            temporary.replace(target)
+            for old in sorted(backup_dir.glob("anyfile-*.db"), key=lambda item: item.stat().st_mtime)[:-10]:
+                old.unlink(missing_ok=True)
+        except (OSError, sqlite3.Error):
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def _seed_quick_views(self) -> None:
         marker = self._conn.execute(
