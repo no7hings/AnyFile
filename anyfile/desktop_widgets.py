@@ -475,7 +475,7 @@ class DetailPanel(QWidget):
         self.menu = QMenu(self.menu_button)
         self.open_action = self.menu.addAction("用默认程序打开")
         self.open_action.triggered.connect(window.open_current)
-        self.reveal_action = self.menu.addAction("在资源管理器中显示")
+        self.reveal_action = self.menu.addAction("打开文件夹")
         self.reveal_action.triggered.connect(window.reveal_current)
         self.copy_action = self.menu.addAction("复制完整路径")
         self.copy_action.triggered.connect(window.copy_current_path)

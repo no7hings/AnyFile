@@ -267,6 +267,9 @@ class ContentSearchManager:
                                 "path": str(path),
                                 "folder": item.get("folder", ""),
                                 "ext": ext,
+                                "size": int(item.get("size") or 0),
+                                "mtime": float(item.get("mtime") or 0),
+                                "mtime_text": item.get("mtime_text", ""),
                                 "match_count": count,
                                 "snippets": snippets,
                             }

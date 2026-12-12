@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import time
 import urllib.error
 import urllib.request
 
@@ -16,6 +17,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QSplitter,
@@ -25,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from .desktop_theme import get_ui_theme
+from .desktop_utils import human_size
 
 
 class ContentSearchWindow(QWidget):
@@ -290,6 +294,8 @@ class ContentSearchResultsDialog(QDialog):
         self.file_list.setMinimumWidth(280)
         self.file_list.currentRowChanged.connect(self._render_current)
         self.file_list.itemDoubleClicked.connect(lambda _item: self._locate_current())
+        self.file_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.file_list.customContextMenuRequested.connect(self._file_context_menu)
         splitter.addWidget(self.file_list)
 
         self.preview = QTextBrowser()
@@ -346,10 +352,20 @@ class ContentSearchResultsDialog(QDialog):
         muted = "#8f8f96" if dark else "#73737c"
         match_bg = "#3a3150" if dark else "#eee8f8"
         match_fg = "#ffffff" if dark else "#3f3260"
+        ext = str(result.get("ext") or "").upper()
+        size_text = human_size(float(result.get("size") or 0))
+        mtime_text = str(result.get("mtime_text") or "")
+        if not mtime_text:
+            mtime = float(result.get("mtime") or 0)
+            if mtime > 0:
+                mtime_text = time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime))
+        meta_parts = [part for part in (ext, size_text, f"修改 {mtime_text}" if mtime_text else "") if part]
         parts = [
             f'<html><body style="background:{bg};color:{fg};">',
             f'<h2 style="margin:0 0 4px;font-size:16px;">'
             f'{html.escape(str(result.get("name") or ""))}</h2>',
+            f'<p style="color:{muted};font-size:11px;margin:0 0 4px;">'
+            f'{" · ".join(html.escape(part) for part in meta_parts)}</p>',
             f'<p style="color:{muted};font-size:11px;margin:0 0 14px;">'
             f'{html.escape(str(result.get("folder") or ""))}</p>',
         ]
@@ -386,6 +402,52 @@ class ContentSearchResultsDialog(QDialog):
             f'color:{color};"><p style="padding:24px;">没有找到匹配的文本内容。</p>'
             "</body></html>"
         )
+
+    def _file_context_menu(self, position) -> None:
+        item = self.file_list.itemAt(position)
+        if item is None:
+            return
+        self.file_list.setCurrentItem(item)
+        result = item.data(Qt.UserRole) or {}
+        menu = QMenu(self)
+        open_action = menu.addAction("打开文件")
+        folder_action = menu.addAction("打开文件夹")
+        chosen = menu.exec(self.file_list.viewport().mapToGlobal(position))
+        if chosen is open_action:
+            self._open_result_file(result)
+        elif chosen is folder_action:
+            self._open_result_folder(result)
+
+    def _post_result_action(self, result: dict, action: str) -> dict:
+        file_id = str(result.get("file_id") or "")
+        if not file_id:
+            return {"ok": False, "error": "文件信息已失效"}
+        request = urllib.request.Request(
+            f"{self.window.base_url}/api/{action}/{file_id}",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    def _open_result_file(self, result: dict) -> None:
+        try:
+            data = self._post_result_action(result, "open")
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "打开文件", f"打开失败：{exc}")
+            return
+        if not data.get("ok"):
+            QMessageBox.warning(self, "打开文件", str(data.get("error") or "打开失败"))
+
+    def _open_result_folder(self, result: dict) -> None:
+        try:
+            data = self._post_result_action(result, "reveal")
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "打开文件夹", f"打开文件夹失败：{exc}")
+            return
+        if not data.get("ok"):
+            QMessageBox.warning(self, "打开文件夹", str(data.get("error") or "打开文件夹失败"))
 
     def _locate_current(self) -> None:
         item = self.file_list.currentItem()

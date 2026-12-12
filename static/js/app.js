@@ -2030,7 +2030,7 @@ createApp({
       try {
         const response = await fetch(`/api/reveal/${this.current.id}`, { method: "POST" });
         const data = await response.json();
-        this.showToast(data.ok ? "已在资源管理器中显示" : "无法打开所在文件夹");
+        this.showToast(data.ok ? "已打开文件夹" : "无法打开所在文件夹");
       } catch {
         this.showToast("操作失败，服务可能已停止");
       }

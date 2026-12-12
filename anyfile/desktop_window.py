@@ -1368,7 +1368,7 @@ class AnyFileWindow(QMainWindow):
         menu.addSeparator()
         menu.addAction("复制路径", lambda: self._copy_path(item))
         menu.addAction("复制文件", lambda: self._copy_file(item))
-        menu.addAction("在资源管理器中显示", lambda: self._reveal_item(item))
+        menu.addAction("打开文件夹", lambda: self._reveal_item(item))
         menu.addAction("重命名（别名）", lambda: self._rename_alias(item))
         menu.addSeparator()
 
@@ -1522,7 +1522,7 @@ class AnyFileWindow(QMainWindow):
                 f"{self.base_url}/api/reveal/{item['id']}", method="POST", data=b""
             )
             urllib.request.urlopen(request, timeout=5).read()
-            self._notify("已在资源管理器中显示")
+            self._notify("已打开文件夹")
         except Exception:  # noqa: BLE001
             self._notify("无法打开所在文件夹")
 

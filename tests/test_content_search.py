@@ -72,6 +72,9 @@ class ContentSearchManagerTests(unittest.TestCase):
                     "path": str(self.text_path),
                     "folder": "docs",
                     "ext": "txt",
+                    "size": 144,
+                    "mtime": 1765000000,
+                    "mtime_text": "2026-12-06 01:46",
                 },
                 {
                     "id": "f2",
@@ -96,6 +99,8 @@ class ContentSearchManagerTests(unittest.TestCase):
         self.assertEqual(len(state["results"]), 1)
         result = state["results"][0]
         self.assertEqual(result["file_id"], "f1")
+        self.assertEqual(result["size"], 144)
+        self.assertEqual(result["mtime_text"], "2026-12-06 01:46")
         self.assertEqual(result["match_count"], 1)
         self.assertEqual(result["snippets"][0]["start_line"], 3)
         self.assertEqual(result["snippets"][0]["end_line"], 13)
