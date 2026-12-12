@@ -189,6 +189,11 @@ QToolButton#detailTag:hover { border-color: rgba(255,120,140,0.45); color: #ffc9
 QLabel#detailTagEmpty { color: #7f7f85; font-size: 11px; }
 QToolButton#detailTagAdd { background: transparent; border: 1px dashed #3a3a3a; border-radius: 4px; padding: 1px 7px; color: #a2a2a8; font-size: 12px; }
 QToolButton#detailTagAdd:hover { border-color: rgba(184,169,221,0.5); color: #b8a9dd; }
+QFrame#rootCard { background: #232323; border: 1px solid #343434; border-radius: 4px; }
+QLabel#rootPath { color: #d8d8de; font-size: 12px; }
+QToolButton#rootArrow { border: none; color: #b8a9dd; font-size: 14px; }
+QPushButton#filterQuick { padding: 2px 8px; font-size: 11px; }
+QPushButton#filterQuick:checked { background: #3a3150; border-color: #b8a9dd; color: #ffffff; }
 QPlainTextEdit#detailNote { background: #232323; border: 1px solid #3a3a3a; border-radius: 4px; color: #d2d2d6; padding: 6px; selection-background-color: #3a3150; selection-color: #ffffff; font-size: 11px; }
 QPlainTextEdit#detailNote:focus { border-color: rgba(184,169,221,0.5); }
 QLabel#detailNoteStatus { color: #7f7f85; font-size: 11px; }
@@ -3040,7 +3045,7 @@ class RootFilterDialog(QDialog):
         label = QLabel(f"目录：{path}")
         label.setWordWrap(True)
         layout.addWidget(label)
-        hint = QLabel("只列出这些扩展名；留空表示显示全部。多个扩展名用逗号分隔。")
+        hint = QLabel("只列出这些扩展名；类型按钮可多选，留空表示全部。")
         hint.setObjectName("dockHint")
         hint.setWordWrap(True)
         layout.addWidget(hint)
@@ -3049,15 +3054,24 @@ class RootFilterDialog(QDialog):
         layout.addWidget(self.input)
         quick = QHBoxLayout()
         quick.setSpacing(6)
+        self.kind_buttons: dict[str, QPushButton] = {}
         for kind in ("video", "image", "audio", "document", "code", "archive"):
             button = QPushButton(KIND_LABELS.get(kind, kind))
-            button.clicked.connect(lambda checked=False, k=kind: self._fill_kind(k))
+            button.setObjectName("filterQuick")
+            button.setCheckable(True)
+            button.toggled.connect(
+                lambda checked, k=kind: self._toggle_kind(k, checked)
+            )
             quick.addWidget(button)
+            self.kind_buttons[kind] = button
         clear = QPushButton("全部")
-        clear.clicked.connect(self.input.clear)
+        clear.setObjectName("filterQuick")
+        clear.clicked.connect(self._clear_kinds)
         quick.addWidget(clear)
         quick.addStretch(1)
         layout.addLayout(quick)
+        self.input.textChanged.connect(self._sync_kind_buttons)
+        self._sync_kind_buttons()
         layout.addStretch(1)
         footer = QHBoxLayout()
         footer.addStretch(1)
@@ -3070,8 +3084,34 @@ class RootFilterDialog(QDialog):
         footer.addWidget(save)
         layout.addLayout(footer)
 
-    def _fill_kind(self, kind: str) -> None:
-        self.input.setText(", ".join(sorted(EXTENSIONS.get(kind, set()))))
+    def _selected_extensions(self) -> set[str]:
+        return {
+            part.strip().lower().lstrip(".")
+            for part in self.input.text().split(",")
+            if part.strip()
+        }
+
+    def _toggle_kind(self, kind: str, checked: bool) -> None:
+        selected = self._selected_extensions()
+        target = {str(value).strip().lower().lstrip(".") for value in EXTENSIONS.get(kind, set())}
+        if checked:
+            selected |= target
+        else:
+            selected -= target
+        self.input.setText(", ".join(sorted(selected)))
+        self._sync_kind_buttons()
+
+    def _clear_kinds(self) -> None:
+        self.input.clear()
+        self._sync_kind_buttons()
+
+    def _sync_kind_buttons(self) -> None:
+        selected = self._selected_extensions()
+        for kind, button in getattr(self, "kind_buttons", {}).items():
+            target = {str(value).strip().lower().lstrip(".") for value in EXTENSIONS.get(kind, set())}
+            button.blockSignals(True)
+            button.setChecked(bool(target) and target <= selected)
+            button.blockSignals(False)
 
     def values(self) -> list[str]:
         result = []
@@ -3137,77 +3177,34 @@ class SettingsDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        hint = QLabel("右侧开关控制是否显示/扫描该目录（保留索引和配置，不会删除文件）。移除才会删除索引条目。")
+        hint = QLabel("每个目录是一张可折叠卡片：右侧开关控制显示/扫描，展开后可直接配置扩展名过滤。")
         hint.setObjectName("dockHint")
         hint.setWordWrap(True)
         layout.addWidget(hint)
 
-        self.roots_list = QListWidget()
-        self.roots_list.setObjectName("rootsList")
-        self._loading_roots = False
-        self._root_switches: dict[int, CapsuleSwitch] = {}
-        layout.addWidget(self.roots_list, 1)
+        self.roots_scroll = QScrollArea()
+        self.roots_scroll.setWidgetResizable(True)
+        self.roots_scroll.setFrameShape(QFrame.NoFrame)
+        self.roots_host = QWidget()
+        self.roots_layout = QVBoxLayout(self.roots_host)
+        self.roots_layout.setContentsMargins(0, 0, 2, 0)
+        self.roots_layout.setSpacing(8)
+        self.roots_layout.addStretch(1)
+        self.roots_scroll.setWidget(self.roots_host)
+        layout.addWidget(self.roots_scroll, 1)
 
         row = QHBoxLayout()
         add_button = QPushButton("添加目录…")
         add_button.clicked.connect(self.add_root)
-        filter_button = QPushButton("过滤扩展名…")
-        filter_button.clicked.connect(self.edit_root_filter)
-        remove_button = QPushButton("移除")
-        remove_button.clicked.connect(self.remove_root)
-        open_button = QPushButton("在资源管理器中打开")
-        open_button.clicked.connect(self.open_root)
         row.addWidget(add_button)
-        row.addWidget(filter_button)
-        row.addWidget(remove_button)
-        row.addWidget(open_button)
         row.addStretch(1)
         layout.addLayout(row)
+        self.root_cards: list[RootCard] = []
         return page
-
-    def refresh_roots(self) -> None:
-        self._loading_roots = True
-        try:
-            self.roots_list.clear()
-            try:
-                with urllib.request.urlopen(f"{self.window.base_url}/api/roots", timeout=6) as response:
-                    data = json.loads(response.read().decode("utf-8"))
-            except Exception:  # noqa: BLE001
-                return
-            self._root_switches = {}
-            for root in data.get("roots") or []:
-                label = self._root_label(root)
-                item = QListWidgetItem()
-                item.setData(Qt.UserRole, root)
-                item.setToolTip(root.get("path", ""))
-                item.setSizeHint(QSize(0, 40))
-                self.roots_list.addItem(item)
-                row = QWidget()
-                row.setObjectName("rootRow")
-                row_layout = QHBoxLayout(row)
-                row_layout.setContentsMargins(4, 2, 8, 2)
-                row_layout.setSpacing(8)
-                text = QLabel(label)
-                text.setObjectName("rootLabel")
-                text.setWordWrap(False)
-                row_layout.addWidget(text, 1)
-                switch = CapsuleSwitch()
-                switch.setToolTip("显示/隐藏该目录")
-                switch.blockSignals(True)
-                switch.setChecked(not root.get("hidden"))
-                switch.blockSignals(False)
-                switch.toggled.connect(
-                    lambda checked, r=dict(root), it=item: self._set_root_visible(r, it, checked)
-                )
-                row_layout.addWidget(switch, 0, Qt.AlignRight | Qt.AlignVCenter)
-                self.roots_list.setItemWidget(item, row)
-                self._root_switches[int(root.get("id", 0))] = switch
-        finally:
-            self._loading_roots = False
 
     @staticmethod
     def _root_label(root: dict) -> str:
-        label = root.get("path", "")
+        label = str(root.get("path", ""))
         if not root.get("exists"):
             label += "（不可用）"
         if root.get("hidden"):
@@ -3220,26 +3217,19 @@ class SettingsDialog(QDialog):
             label += f"（仅 {preview}）"
         return label
 
-    def _set_root_visible(self, root: dict, item: QListWidgetItem, visible: bool) -> None:
-        if getattr(self, "_loading_roots", False):
-            return
-        self.roots_list.setCurrentItem(item)
-        hidden = not visible
+    def refresh_roots(self) -> None:
+        for card in getattr(self, "root_cards", []):
+            card.deleteLater()
+        self.root_cards = []
         try:
-            request = urllib.request.Request(
-                f"{self.window.base_url}/api/roots/{root['id']}",
-                data=json.dumps({"hidden": hidden}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="PUT",
-            )
-            urllib.request.urlopen(request, timeout=8).read()
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "切换失败", str(exc))
-            self.refresh_roots()
+            with urllib.request.urlopen(f"{self.window.base_url}/api/roots", timeout=6) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except Exception:  # noqa: BLE001
             return
-        root["hidden"] = hidden
-        QTimer.singleShot(0, self.refresh_roots)
-        self.window.run_js("window.anyfile && window.anyfile.refresh()")
+        for root in data.get("roots") or []:
+            card = RootCard(self, root)
+            self.roots_layout.insertWidget(self.roots_layout.count() - 1, card)
+            self.root_cards.append(card)
 
     def add_root(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "选择资源目录", str(self.window.root))
@@ -3258,65 +3248,6 @@ class SettingsDialog(QDialog):
             return
         self.refresh_roots()
         self.window.run_js("window.anyfile && window.anyfile.refresh()")
-
-    def edit_root_filter(self) -> None:
-        item = self.roots_list.currentItem()
-        if item is None:
-            return
-        root = item.data(Qt.UserRole)
-        if not root:
-            return
-        current = (root.get("filter") or {}).get("include_ext") or []
-        dialog = RootFilterDialog(self, str(root.get("path", "")), current)
-        if dialog.exec() != QDialog.Accepted:
-            return
-        try:
-            request = urllib.request.Request(
-                f"{self.window.base_url}/api/roots/{root.get('id')}",
-                data=json.dumps({"filter": {"include_ext": dialog.values()}}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="PUT",
-            )
-            urllib.request.urlopen(request, timeout=10).read()
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "保存过滤规则失败", str(exc))
-            return
-        self.refresh_roots()
-        self.window.run_js("window.anyfile && window.anyfile.refresh()")
-
-    def remove_root(self) -> None:
-        item = self.roots_list.currentItem()
-        if item is None:
-            return
-        root = item.data(Qt.UserRole)
-        answer = QMessageBox.question(
-            self,
-            "移除资源目录",
-            f"从 AnyFile 中移除「{root.get('path', '')}」？\n不会删除磁盘上的文件。",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if answer != QMessageBox.Yes:
-            return
-        try:
-            request = urllib.request.Request(
-                f"{self.window.base_url}/api/roots/{root.get('id')}", method="DELETE"
-            )
-            urllib.request.urlopen(request, timeout=10).read()
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "移除失败", str(exc))
-            return
-        self.refresh_roots()
-        self.window.run_js("window.anyfile && window.anyfile.refresh()")
-
-    def open_root(self) -> None:
-        item = self.roots_list.currentItem()
-        if item is None:
-            return
-        root = item.data(Qt.UserRole)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(root.get("path", "")))
-
-    # ------------------------------------------------------------ 默认程序
 
     def _build_default_apps_page(self) -> QWidget:
         page = QWidget()
@@ -3742,6 +3673,210 @@ class CapsuleSwitch(QAbstractButton):
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor("#f2f2f3" if checked else theme_color("folder")))
         painter.drawEllipse(QRectF(knob_x, 4, 10, 10))
+
+
+class RootCard(QFrame):
+    """资源目录卡片：折叠后只显示路径，展开后直接编辑扩展名过滤。"""
+
+    def __init__(self, settings: "SettingsDialog", root: dict):
+        super().__init__(settings)
+        self.settings = settings
+        self.root = dict(root)
+        self.setObjectName("rootCard")
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(10, 8, 10, 8)
+        outer.setSpacing(6)
+
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(6)
+        self.arrow = QToolButton()
+        self.arrow.setObjectName("rootArrow")
+        self.arrow.setAutoRaise(True)
+        self.arrow.setFixedWidth(20)
+        self.arrow.setCursor(Qt.PointingHandCursor)
+        self.arrow.clicked.connect(self._toggle_expanded)
+        header.addWidget(self.arrow)
+
+        self.path_label = QLabel(self._label())
+        self.path_label.setObjectName("rootPath")
+        self.path_label.setToolTip(str(self.root.get("path", "")))
+        self.path_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        header.addWidget(self.path_label, 1)
+
+        self.visible = CapsuleSwitch()
+        self.visible.setToolTip("显示/隐藏该目录")
+        self.visible.blockSignals(True)
+        self.visible.setChecked(not self.root.get("hidden"))
+        self.visible.blockSignals(False)
+        self.visible.toggled.connect(self._toggle_visible)
+        header.addWidget(self.visible, 0, Qt.AlignRight | Qt.AlignVCenter)
+        outer.addLayout(header)
+
+        self.body = QWidget()
+        body = QVBoxLayout(self.body)
+        body.setContentsMargins(26, 2, 0, 0)
+        body.setSpacing(6)
+        hint = QLabel("只列出这些扩展名；类型按钮可多选，留空表示全部。")
+        hint.setObjectName("dockHint")
+        hint.setWordWrap(True)
+        body.addWidget(hint)
+
+        filter_row = QHBoxLayout()
+        filter_row.setSpacing(6)
+        self.filter_input = QLineEdit(", ".join((self.root.get("filter") or {}).get("include_ext") or []))
+        self.filter_input.setPlaceholderText("例如 mkv, mp4, avi")
+        filter_row.addWidget(self.filter_input, 1)
+        save = QPushButton("保存并扫描")
+        save.clicked.connect(self._save_filter)
+        filter_row.addWidget(save)
+        body.addLayout(filter_row)
+
+        quick = QHBoxLayout()
+        quick.setSpacing(6)
+        self.kind_buttons: dict[str, QPushButton] = {}
+        for kind in ("video", "image", "audio", "document", "code", "archive"):
+            button = QPushButton(KIND_LABELS.get(kind, kind))
+            button.setObjectName("filterQuick")
+            button.setCheckable(True)
+            button.toggled.connect(
+                lambda checked, k=kind: self._toggle_kind(k, checked)
+            )
+            quick.addWidget(button)
+            self.kind_buttons[kind] = button
+        clear = QPushButton("全部")
+        clear.setObjectName("filterQuick")
+        clear.clicked.connect(self._clear_kinds)
+        quick.addWidget(clear)
+        quick.addStretch(1)
+        body.addLayout(quick)
+        self.filter_input.textChanged.connect(self._sync_kind_buttons)
+        self._sync_kind_buttons()
+
+        actions = QHBoxLayout()
+        actions.setSpacing(6)
+        self.status = QLabel("")
+        self.status.setObjectName("dockHint")
+        actions.addWidget(self.status, 1)
+        open_button = QPushButton("打开目录")
+        open_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.root.get("path", ""))))
+        actions.addWidget(open_button)
+        remove_button = QPushButton("移除目录")
+        remove_button.clicked.connect(self._remove)
+        actions.addWidget(remove_button)
+        body.addLayout(actions)
+        outer.addWidget(self.body)
+
+        self._expanded = True
+        self._apply_expanded()
+
+    def _label(self) -> str:
+        return SettingsDialog._root_label(self.root)
+
+    def _toggle_expanded(self) -> None:
+        self._expanded = not self._expanded
+        self._apply_expanded()
+
+    def _apply_expanded(self) -> None:
+        self.body.setVisible(self._expanded)
+        self.arrow.setArrowType(Qt.DownArrow if self._expanded else Qt.RightArrow)
+
+    def _selected_extensions(self) -> set[str]:
+        return {
+            part.strip().lower().lstrip(".")
+            for part in self.filter_input.text().split(",")
+            if part.strip()
+        }
+
+    def _toggle_kind(self, kind: str, checked: bool) -> None:
+        selected = self._selected_extensions()
+        target = {str(value).strip().lower().lstrip(".") for value in EXTENSIONS.get(kind, set())}
+        if checked:
+            selected |= target
+        else:
+            selected -= target
+        self.filter_input.setText(", ".join(sorted(selected)))
+        self._sync_kind_buttons()
+
+    def _clear_kinds(self) -> None:
+        self.filter_input.clear()
+        self._sync_kind_buttons()
+
+    def _sync_kind_buttons(self) -> None:
+        selected = self._selected_extensions()
+        for kind, button in getattr(self, "kind_buttons", {}).items():
+            target = {str(value).strip().lower().lstrip(".") for value in EXTENSIONS.get(kind, set())}
+            button.blockSignals(True)
+            button.setChecked(bool(target) and target <= selected)
+            button.blockSignals(False)
+
+    def _filter_values(self) -> list[str]:
+        result = []
+        for part in self.filter_input.text().split(","):
+            ext = part.strip().lower().lstrip(".")
+            if ext and ext not in result:
+                result.append(ext)
+        return result
+
+    def _save_filter(self) -> None:
+        extensions = self._filter_values()
+        try:
+            request = urllib.request.Request(
+                f"{self.settings.window.base_url}/api/roots/{self.root.get('id')}",
+                data=json.dumps({"filter": {"include_ext": extensions}}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="PUT",
+            )
+            urllib.request.urlopen(request, timeout=10).read()
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "保存过滤规则失败", str(exc))
+            return
+        self.root["filter"] = {"include_ext": extensions} if extensions else {}
+        self.filter_input.setText(", ".join(extensions))
+        self.status.setText("已保存，正在扫描")
+        self.settings.window.run_js("window.anyfile && window.anyfile.refresh()")
+
+    def _toggle_visible(self, checked: bool) -> None:
+        hidden = not checked
+        try:
+            request = urllib.request.Request(
+                f"{self.settings.window.base_url}/api/roots/{self.root.get('id')}",
+                data=json.dumps({"hidden": hidden}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="PUT",
+            )
+            urllib.request.urlopen(request, timeout=8).read()
+        except Exception as exc:  # noqa: BLE001
+            self.visible.blockSignals(True)
+            self.visible.setChecked(not hidden)
+            self.visible.blockSignals(False)
+            QMessageBox.warning(self, "切换失败", str(exc))
+            return
+        self.root["hidden"] = hidden
+        self.path_label.setText(self._label())
+        self.settings.window.run_js("window.anyfile && window.anyfile.refresh()")
+
+    def _remove(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "移除资源目录",
+            f"从 AnyFile 中移除「{self.root.get('path', '')}」？\n不会删除磁盘上的文件。",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            request = urllib.request.Request(
+                f"{self.settings.window.base_url}/api/roots/{self.root.get('id')}", method="DELETE"
+            )
+            urllib.request.urlopen(request, timeout=10).read()
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "移除失败", str(exc))
+            return
+        self.settings.refresh_roots()
+        self.settings.window.run_js("window.anyfile && window.anyfile.refresh()")
 
 
 class CategoryTree(QTreeWidget):
