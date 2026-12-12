@@ -4707,6 +4707,22 @@ class AnyFileWindow(QMainWindow):
         tree_layout = QVBoxLayout(self.tree_container)
         tree_layout.setContentsMargins(18, 0, 2, 0)
         tree_layout.setSpacing(0)
+        category_toolbar = QHBoxLayout()
+        category_toolbar.setContentsMargins(0, 0, 0, 4)
+        category_toolbar.setSpacing(4)
+        category_toolbar.addStretch(1)
+        empty_category_label = QLabel("空分类")
+        empty_category_label.setObjectName("tagToggleLabel")
+        category_toolbar.addWidget(empty_category_label)
+        self.show_empty_categories = CapsuleSwitch()
+        self.show_empty_categories.setAccessibleName("显示空分类")
+        self.show_empty_categories.setToolTip("开启时显示没有文件的分类；关闭后隐藏空分类和空分组")
+        self.show_empty_categories.setChecked(
+            self._settings().value("ui/showEmptyCategories", True, type=bool)
+        )
+        self.show_empty_categories.toggled.connect(self._toggle_show_empty_categories)
+        category_toolbar.addWidget(self.show_empty_categories)
+        tree_layout.addLayout(category_toolbar)
         tree_layout.addWidget(self.tree)
         splitter.addWidget(self.tree_container)
 
@@ -4717,9 +4733,6 @@ class AnyFileWindow(QMainWindow):
 
         tag_header = QHBoxLayout()
         tag_header.setContentsMargins(0, 0, 0, 0)
-        tag_title = QLabel("标签")
-        tag_title.setObjectName("dockSection")
-        tag_header.addWidget(tag_title)
         tag_header.addStretch(1)
         empty_label = QLabel("空标签")
         empty_label.setObjectName("tagToggleLabel")
@@ -4976,12 +4989,65 @@ class AnyFileWindow(QMainWindow):
                 if key in selected_keys:
                     item.setSelected(True)
         self._building_categories = False
+        self._apply_category_visibility()
 
         def restore_scroll() -> None:
             bar = self.tree.verticalScrollBar()
             bar.setValue(min(scroll_value, bar.maximum()))
 
         QTimer.singleShot(0, restore_scroll)
+
+    def _toggle_show_empty_categories(self, checked: bool) -> None:
+        self._settings().setValue("ui/showEmptyCategories", bool(checked))
+        self._apply_category_visibility()
+
+    def _apply_category_visibility(self) -> None:
+        if not hasattr(self, "show_empty_categories"):
+            return
+        show_empty = bool(self.show_empty_categories.isChecked())
+        if show_empty:
+            for item in [self.basic_group] + list(self.category_items):
+                item.setHidden(False)
+            return
+
+        mode = str(getattr(self, "_last_mode", "") or "")
+        visible: dict[int, bool] = {}
+        for item in self.category_items:
+            key = str(item.data(0, Qt.UserRole) or "")
+            count = int(item.data(0, Qt.UserRole + 1) or 0)
+            is_group = item.data(0, Qt.UserRole + 4) == "group"
+            active = key == mode
+            if not is_group:
+                visible[id(item)] = active or count > 0
+                item.setHidden(not visible[id(item)])
+
+        ordered = sorted(
+            self.category_items,
+            key=lambda entry: int(entry.data(0, Qt.UserRole + 3) or 0),
+            reverse=True,
+        )
+        for item in ordered:
+            if item.data(0, Qt.UserRole + 4) != "group":
+                continue
+            key = str(item.data(0, Qt.UserRole) or "")
+            count = int(item.data(0, Qt.UserRole + 1) or 0)
+            child_visible = any(
+                not item.child(index).isHidden() for index in range(item.childCount())
+            )
+            active = key == mode
+            show = active or count > 0 or child_visible
+            visible[id(item)] = show
+            item.setHidden(not show)
+
+        basic_visible = any(
+            not self.basic_group.child(index).isHidden()
+            for index in range(self.basic_group.childCount())
+        )
+        basic_active = mode in {"all", *[
+            str(item.data(0, Qt.UserRole) or "") for item in self.category_items
+            if item.parent() is self.basic_group
+        ]}
+        self.basic_group.setHidden(not (basic_active or basic_visible))
 
     def _saved_expanded_groups(self) -> set[str] | None:
         raw = self._settings().value("ui/expandedGroups", "")
@@ -5969,6 +6035,7 @@ class AnyFileWindow(QMainWindow):
             key = item.data(0, Qt.UserRole)
             item.setData(0, Qt.UserRole + 1, counts.get(key, 0))
         self.basic_group.setData(0, Qt.UserRole + 1, counts.get("all", 0))
+        self._apply_category_visibility()
         for chip in self.tag_chips:
             count = counts.get(f"tag:{chip['id']}", 0)
             if chip.get("count") == count:
