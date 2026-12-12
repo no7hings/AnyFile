@@ -868,15 +868,15 @@ class CapsuleSwitch(QAbstractButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         checked = self.isChecked()
-        track = QRectF(1, 3, 30, 12)
+        track = QRectF(0, 0, 32, 18)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(theme_color("accent") if checked else theme_color("line")))
-        painter.drawRoundedRect(track, 6, 6)
+        painter.drawRoundedRect(track, 9, 9)
         if self.underMouse():
             painter.setPen(QPen(QColor(theme_color("accent")), 1))
             painter.setBrush(Qt.NoBrush)
-            painter.drawRoundedRect(track, 6, 6)
-        knob_x = 18 if checked else 4
+            painter.drawRoundedRect(QRectF(0.5, 0.5, 31, 17), 8.5, 8.5)
+        knob_x = 16 if checked else 2
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor("#f2f2f3" if checked else theme_color("folder")))
-        painter.drawEllipse(QRectF(knob_x, 4, 10, 10))
+        painter.setBrush(QColor("#ffffff" if checked else theme_color("folder")))
+        painter.drawEllipse(QRectF(knob_x, 2, 14, 14))
