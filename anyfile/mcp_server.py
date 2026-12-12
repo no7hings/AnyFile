@@ -146,6 +146,38 @@ TOOLS: list[dict] = [
         },
     },
     {
+        "name": "list_tags",
+        "description": "列出所有标签分组和标签，返回分组 id、标签 id、名称及所属分组。",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "create_tag_group",
+        "description": "创建标签分组；同名分组存在时返回原分组。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"name": {"type": "string"}},
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "rename_tag_group",
+        "description": "重命名标签分组。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
+            "required": ["id", "name"],
+        },
+    },
+    {
+        "name": "delete_tag_group",
+        "description": "删除标签分组；组内标签会变成未分组，不会被删除。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}},
+            "required": ["id"],
+        },
+    },
+    {
         "name": "create_category",
         "description": "创建自定义分类；is_group=true 时创建分组。extensions 用数组或逗号字符串。",
         "inputSchema": {
@@ -199,11 +231,26 @@ TOOLS: list[dict] = [
     },
     {
         "name": "create_tag",
-        "description": "创建标签；已存在同名标签时返回原标签。",
+        "description": "创建标签；已存在同名标签时返回原标签，可直接指定标签分组。",
         "inputSchema": {
             "type": "object",
-            "properties": {"name": {"type": "string"}},
+            "properties": {
+                "name": {"type": "string"},
+                "group_id": {"type": ["integer", "null"], "description": "标签分组 ID；null 表示未分组"},
+            },
             "required": ["name"],
+        },
+    },
+    {
+        "name": "move_tag",
+        "description": "把标签移动到另一个标签分组；group_id 传 null 表示移到未分组。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "tag_id": {"type": "integer"},
+                "group_id": {"type": ["integer", "null"]},
+            },
+            "required": ["tag_id", "group_id"],
         },
     },
     {
@@ -255,7 +302,8 @@ TOOLS: list[dict] = [
         "description": (
             "一次执行多个整理操作，支持 dry_run。operation 与单个工具参数一致，"
             "action 可为 create_category/update_category/delete_category/create_tag/"
-            "rename_tag/delete_tag/assign_category/assign_tag。"
+            "rename_tag/move_tag/delete_tag/create_tag_group/rename_tag_group/"
+            "delete_tag_group/assign_category/assign_tag。"
         ),
         "inputSchema": {
             "type": "object",
@@ -313,6 +361,13 @@ class Organizer:
                 return {"ok": status["status"] == "done", "command_id": command_id, **status}
             time.sleep(0.08)
         return {"ok": True, "command_id": command_id, "status": "queued", "executed": False}
+
+    def list_tags(self) -> dict:
+        return {
+            "ok": True,
+            "groups": self.library.db.tag_groups(),
+            "tags": self.library.db.tags(),
+        }
 
     def list_roots(self) -> dict:
         return {"roots": self.library.roots_payload()}
@@ -502,6 +557,16 @@ class Organizer:
     def _validate(self, operations: list[dict]) -> list[dict]:
         nodes = {node["id"]: node for node in self.library.db.category_nodes()}
         tags = {tag["id"]: tag for tag in self.library.db.tags()}
+        groups = {group["id"]: group for group in self.library.db.tag_groups()}
+
+        def valid_group(value) -> bool:
+            if value in (None, ""):
+                return True
+            try:
+                return int(value) in groups
+            except (TypeError, ValueError):
+                return False
+
         errors = []
         for index, operation in enumerate(operations):
             if not isinstance(operation, dict):
@@ -536,14 +601,32 @@ class Organizer:
             elif action == "delete_category":
                 if int(operation.get("id") or 0) not in nodes:
                     errors.append({"index": index, "error": "分类不存在"})
-            elif action in {"create_tag", "rename_tag"}:
+            elif action == "create_tag":
                 if not name:
                     errors.append({"index": index, "error": "标签名称不能为空"})
-                if action == "rename_tag" and int(operation.get("id") or 0) not in tags:
+                if not valid_group(operation.get("group_id")):
+                    errors.append({"index": index, "error": "标签分组不存在"})
+            elif action == "rename_tag":
+                if not name:
+                    errors.append({"index": index, "error": "标签名称不能为空"})
+                if int(operation.get("id") or 0) not in tags:
                     errors.append({"index": index, "error": "标签不存在"})
+            elif action == "move_tag":
+                if int(operation.get("id") or 0) not in tags:
+                    errors.append({"index": index, "error": "标签不存在"})
+                if not valid_group(operation.get("group_id")):
+                    errors.append({"index": index, "error": "标签分组不存在"})
             elif action == "delete_tag":
                 if int(operation.get("id") or 0) not in tags:
                     errors.append({"index": index, "error": "标签不存在"})
+            elif action in {"create_tag_group", "rename_tag_group"}:
+                if not name:
+                    errors.append({"index": index, "error": "标签分组名称不能为空"})
+                if action == "rename_tag_group" and int(operation.get("id") or 0) not in groups:
+                    errors.append({"index": index, "error": "标签分组不存在"})
+            elif action == "delete_tag_group":
+                if int(operation.get("id") or 0) not in groups:
+                    errors.append({"index": index, "error": "标签分组不存在"})
             elif action in {"assign_category", "assign_tag"}:
                 file_ids = operation.get("file_ids")
                 if not isinstance(file_ids, list) or not file_ids:
@@ -616,11 +699,36 @@ class Organizer:
                 elif action == "delete_category":
                     self.library.db.delete_category_node(int(operation["id"]))
                 elif action == "create_tag":
-                    result["id"] = self.library.db.add_tag(str(operation.get("name")).strip())
+                    group_value = operation.get("group_id")
+                    group_id = (
+                        int(group_value) if group_value not in (None, "") else None
+                    )
+                    result["id"] = self.library.db.add_tag(
+                        str(operation.get("name")).strip(), group_id
+                    )
                 elif action == "rename_tag":
                     self.library.db.rename_tag(int(operation["id"]), str(operation.get("name")).strip())
+                elif action == "move_tag":
+                    group_value = operation.get("group_id")
+                    group_id = (
+                        int(group_value) if group_value not in (None, "") else None
+                    )
+                    if not self.library.db.set_tag_group(int(operation["id"]), group_id):
+                        raise ValueError("无法移动标签：标签或分组不存在")
                 elif action == "delete_tag":
                     self.library.db.delete_tag(int(operation["id"]))
+                elif action == "create_tag_group":
+                    result["id"] = self.library.db.add_tag_group(
+                        str(operation.get("name")).strip()
+                    )
+                elif action == "rename_tag_group":
+                    if not self.library.db.rename_tag_group(
+                        int(operation["id"]), str(operation.get("name")).strip()
+                    ):
+                        raise ValueError("标签分组不存在")
+                elif action == "delete_tag_group":
+                    if not self.library.db.delete_tag_group(int(operation["id"])):
+                        raise ValueError("标签分组不存在")
                 elif action == "assign_category":
                     category_id = int(operation["category_id"])
                     assign = bool(operation.get("assign", True))
@@ -708,8 +816,38 @@ class Organizer:
             )
         if name == "delete_category":
             return self.apply([{"action": "delete_category", "id": arguments.get("id")}])
+        if name == "list_tags":
+            return self.list_tags()
+        if name == "create_tag_group":
+            return self.apply(
+                [{"action": "create_tag_group", "name": arguments.get("name")}]
+            )
+        if name == "rename_tag_group":
+            return self.apply(
+                [{"action": "rename_tag_group", "id": arguments.get("id"), "name": arguments.get("name")}]
+            )
+        if name == "delete_tag_group":
+            return self.apply([{"action": "delete_tag_group", "id": arguments.get("id")}])
         if name == "create_tag":
-            return self.apply([{"action": "create_tag", "name": arguments.get("name")}])
+            return self.apply(
+                [
+                    {
+                        "action": "create_tag",
+                        "name": arguments.get("name"),
+                        "group_id": arguments.get("group_id"),
+                    }
+                ]
+            )
+        if name == "move_tag":
+            return self.apply(
+                [
+                    {
+                        "action": "move_tag",
+                        "id": arguments.get("tag_id"),
+                        "group_id": arguments.get("group_id"),
+                    }
+                ]
+            )
         if name == "rename_tag":
             return self.apply(
                 [{"action": "rename_tag", "id": arguments.get("id"), "name": arguments.get("name")}]

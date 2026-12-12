@@ -60,9 +60,14 @@ DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `s
 | `update_category` | 改名或修改扩展名 |
 | `move_category` | 移动分类/分组 |
 | `delete_category` | 删除分类/分组（不含磁盘文件） |
-| `create_tag` | 新建标签 |
+| `list_tags` | 列出标签分组、标签及其分组归属 |
+| `create_tag` | 新建标签，可传 `group_id` 直接放入分组 |
 | `rename_tag` | 标签改名 |
+| `move_tag` | 把标签移动到另一个分组，`group_id: null` 表示未分组 |
 | `delete_tag` | 删除标签 |
+| `create_tag_group` | 新建标签分组 |
+| `rename_tag_group` | 标签分组改名 |
+| `delete_tag_group` | 删除标签分组，组内标签回到未分组 |
 | `assign_category` | 批量给文件添加/移除分类 |
 | `assign_tag` | 批量给文件添加/移除标签 |
 | `apply_operations` | 一次执行多个操作，支持 `dry_run` |
@@ -112,6 +117,20 @@ scan_library {}
 ```
 
 这些操作只改变页面状态，不删除、不移动磁盘文件；页面未打开时命令会排队。
+
+### 标签分组示例
+
+```text
+list_tags {}
+create_tag_group {"name": "状态"}
+create_tag {"name": "待读", "group_id": 1}
+move_tag {"tag_id": 2, "group_id": 1}
+move_tag {"tag_id": 2, "group_id": null}
+rename_tag_group {"id": 1, "name": "阅读状态"}
+delete_tag_group {"id": 1}
+```
+
+删除分组不会删除标签；标签会回到「未分组」。这些操作只修改索引里的标签元数据，不移动文件。
 
 ### 分类电影示例
 
