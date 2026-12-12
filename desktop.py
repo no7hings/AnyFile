@@ -4574,6 +4574,11 @@ class AnyFileWindow(QMainWindow):
             return []
 
     def _rebuild_categories(self) -> None:
+        selected_keys = {
+            str(item.data(0, Qt.UserRole) or "")
+            for item in self.tree.selectedItems()
+        }
+        scroll_value = self.tree.verticalScrollBar().value()
         self._building_categories = True
         self.tree.clear()
         self.category_items: list[QTreeWidgetItem] = []
@@ -4623,7 +4628,18 @@ class AnyFileWindow(QMainWindow):
                 key = str(item.data(0, Qt.UserRole) or "")
                 if item.data(0, Qt.UserRole + 2):
                     item.setExpanded(key in saved)
+        if selected_keys:
+            for item in [self.basic_group] + list(self.category_items):
+                key = str(item.data(0, Qt.UserRole) or "")
+                if key in selected_keys:
+                    item.setSelected(True)
         self._building_categories = False
+
+        def restore_scroll() -> None:
+            bar = self.tree.verticalScrollBar()
+            bar.setValue(min(scroll_value, bar.maximum()))
+
+        QTimer.singleShot(0, restore_scroll)
 
     def _saved_expanded_groups(self) -> set[str] | None:
         raw = self._settings().value("ui/expandedGroups", "")
@@ -4791,6 +4807,7 @@ class AnyFileWindow(QMainWindow):
     def _rebuild_tags(self) -> None:
         if not hasattr(self, "tag_groups_layout"):
             return
+        scroll_value = self.tag_scroll.verticalScrollBar().value()
         self._clear_tag_chips()
         self.tag_chips = []
         self.tag_sections = []
@@ -4837,6 +4854,12 @@ class AnyFileWindow(QMainWindow):
         add_section(None)
         self.tag_groups_layout.addStretch(1)
         self._update_tag_visibility()
+
+        def restore_scroll() -> None:
+            bar = self.tag_scroll.verticalScrollBar()
+            bar.setValue(min(scroll_value, bar.maximum()))
+
+        QTimer.singleShot(0, restore_scroll)
 
     def _show_tag_add_menu(self) -> None:
         menu = QMenu(self)
