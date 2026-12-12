@@ -49,8 +49,8 @@
 
 ```
 AnyFile/
-├─ app.py                 # 网页版入口（Flask）
-├─ desktop.py             # 桌面版入口（内置 Flask 线程 + PySide6 WebEngine + QDock + QtMultimedia）
+├─ app.py                 # 网页版兼容入口，实际实现见 anyfile/web_app.py
+├─ desktop.py             # 桌面版兼容入口，实际实现见 anyfile/desktop_app.py
 ├─ AnyFile.bat            # 双击启动桌面版（调用 AnyFile.vbs）
 ├─ AnyFile.vbs            # 通过 ShellExecute 以正常用户权限启动 Python
 ├─ requirements.txt       # Flask / imageio-ffmpeg / PySide6
@@ -58,6 +58,15 @@ AnyFile/
 │  ├─ __init__.py         # create_app、Flask 页面与全部 HTTP API
 │  ├─ agent.py            # /api/agent HTTP Agent API
 │  ├─ mcp_http.py         # MCP Streamable HTTP 路由（随 Flask 启动）
+│  ├─ web_app.py          # Flask 启动入口
+│  ├─ desktop_app.py      # 桌面启动、端口、截图和主函数
+│  ├─ desktop_window.py   # AnyFileWindow 主窗口
+│  ├─ desktop_player.py   # 播放器 PlayerWindow 与播放控件
+│  ├─ desktop_settings.py # 设置窗口、资源目录卡片
+│  ├─ desktop_sidebar.py  # 分类树、标签 chip、分割条
+│  ├─ desktop_widgets.py  # 详情面板、Dock 标题、流式布局等
+│  ├─ desktop_theme.py    # 主题色、QSS、调色板
+│  ├─ desktop_utils.py    # 格式化、字幕、图标和配置读取
 │  ├─ mcp_server.py       # MCP 工具定义 / Organizer / 协议核心
 │  ├─ config.py           # 路径、文件分类、MIME、用户数据目录（严格 ~/.any-file）
 │  ├─ db.py               # SQLite schema / 迁移 / CRUD
@@ -85,8 +94,8 @@ AnyFile/
 
 ### 1. 启动与进程模型
 
-- **网页版**：`app.py` 调用 `anyfile.create_app()`，Werkzeug 单进程 threaded 服务。
-- **桌面版**：`desktop.py` 先用 `make_server("127.0.0.1", port, app, threaded=True)` 启动后台 Flask 线程，再创建 `QApplication` 和 `AnyFileWindow`，窗口里的 `QWebEngineView` 加载 `http://127.0.0.1:<port>/`；关闭窗口时 `server.shutdown()` 并等待线程退出。
+- **网页版**：`app.py` 是兼容入口，`anyfile/web_app.py` 调用 `anyfile.create_app()`，Werkzeug 单进程 threaded 服务。
+- **桌面版**：`desktop.py` 是兼容入口；`anyfile/desktop_app.py` 先用 `make_server("127.0.0.1", port, app, threaded=True)` 启动后台 Flask 线程，再创建 `QApplication` 和 `AnyFileWindow`，窗口里的 `QWebEngineView` 加载 `http://127.0.0.1:<port>/`；关闭窗口时 `server.shutdown()` 并等待线程退出。
 - 桌面版端口默认 8848，被占用时自动找空闲端口。不要写死 8848。
 - 所有用户数据（DB、缩略图、预览缓存、WebEngine 缓存、设置、备份）都在 `data_dir()` 下，正常运行时严格固定为 `~/.any-file`；测试时显式设置 `ANYFILE_TESTING=1` 和 `ANYFILE_DATA` 指向项目内临时目录；正常启动会忽略 `ANYFILE_DATA`。
 
@@ -164,7 +173,7 @@ SQLite 文件：默认空间为 `<data_dir>/anyfile.db`，新空间为 `<data_di
 - 文件 ID 是 `root|rel` 的 SHA1 前 12 位。改名/移动后 ID 会变化，关联需要重新建立。
 - 缓存的可靠键是 `id + mtime`：缩略图 `thumbs/<id>_<mtime>.jpg`，图片预览 `previews/<id>_<mtime>.jpg`。
 
-### 6. 播放器（desktop.py · PlayerWindow）
+### 6. 播放器（anyfile/desktop_player.py · PlayerWindow）
 
 - **视频源**：桌面端优先 `QUrl.fromLocalFile(item["path"])`；只有路径不存在时才回退到 `/api/stream/<id>`。不要改回总是走 HTTP，Matroska/WebM 会出现 FFmpeg `File ended prematurely`。
 - **加载**：`_set_source()` 显示 loading overlay；`_start_playback()` 只设置源并置 `_autoplay_waiting=True`，等 `LoadedMedia/BufferedMedia` 后才 `play()`。加载遮罩最后在 `_maybe_finish_loading()` 中根据首帧、播放进度和状态收起。

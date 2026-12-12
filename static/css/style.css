@@ -180,6 +180,11 @@ svg {
   flex: none;
 }
 
+.top-more > .icon-btn .icon {
+  width: 20px;
+  height: 20px;
+}
+
 .top-more-menu {
   position: absolute;
   top: calc(100% + 8px);
