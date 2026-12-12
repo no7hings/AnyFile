@@ -83,11 +83,12 @@
         <svg class="icon"><use href="#i-settings"></use></svg>
       </button>
 
-      <button class="btn primary refresh-btn" type="button" title="刷新" aria-label="刷新" :disabled="loading" @click="load(true)">
-        <svg class="icon" :class="{ spinning: loading }"><use href="#i-refresh"></use></svg>
-      </button>
     </div>
 
+    <div class="topbar-actions">
+      <button class="icon-btn refresh-btn" type="button" title="刷新" aria-label="刷新" :disabled="loading" @click="load(true)">
+        <svg class="icon" :class="{ spinning: loading }"><use href="#i-refresh"></use></svg>
+      </button>
     <div class="top-more" ref="moreBox">
       <button class="icon-btn" :class="{ active: moreOpen }" type="button" title="更多选项" :aria-expanded="moreOpen" @click.stop="moreOpen = !moreOpen">
         <svg class="icon"><use href="#i-more-vertical"></use></svg>
@@ -109,6 +110,7 @@
           <span class="switch-track"></span>
         </label>
       </div>
+    </div>
     </div>
   </header>
 

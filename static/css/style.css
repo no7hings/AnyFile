@@ -159,6 +159,13 @@ svg {
   -webkit-backdrop-filter: blur(14px);
 }
 
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
 .top-more {
   position: relative;
   flex: none;
@@ -506,6 +513,12 @@ html[data-theme="light"] .more-toggle:hover {
   padding: 0;
   gap: 0;
   flex: none;
+}
+
+.icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
 }
 
 .btn.ghost {
