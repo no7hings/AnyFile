@@ -3743,6 +3743,7 @@ class AnyFileWindow(QMainWindow):
         self.theme = UI_THEME
         self._last_selected = ""
         self._last_mode = ""
+        self._content_revision: int | None = None
         self._mode_candidate = ""
         self._mode_candidate_count = 0
         self._pending_mode: str | None = None
@@ -4707,6 +4708,16 @@ class AnyFileWindow(QMainWindow):
             state = json.loads(payload)
         except (TypeError, ValueError):
             return
+
+        revision = state.get("revision")
+        if isinstance(revision, (int, float)):
+            revision = int(revision)
+            if self._content_revision is None:
+                self._content_revision = revision
+            elif revision != self._content_revision:
+                self._content_revision = revision
+                self._rebuild_categories()
+                self._rebuild_tags()
 
         counts = state.get("counts") or {}
         for item in self.category_items:

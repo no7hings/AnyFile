@@ -4,7 +4,7 @@ AnyFile 自带一组给自动化 Agent 使用的 JSON 接口，用于读取资�
 接口和网页/桌面版共享同一个 SQLite 数据库，不需要额外启动服务；只要 AnyFile 的 Web 服务在运行即可。
 
 - 地址：`http://127.0.0.1:<端口>/api/agent`
-- 端口：网页版默认 `8765`，桌面版启动时控制台会打印实际地址
+- 端口：默认 `8848`，被占用时桌面版启动会在控制台打印实际地址
 - 数据目录：与控制台打印的“数据目录”一致（默认 `~/.any-file`）
 
 ## 认证（可选）
@@ -80,7 +80,49 @@ GET /api/agent/files?q=关键词&category=custom:3&tags=1,2&kind=video&limit=50&
 GET /api/agent/files/<file_id>
 ```
 
-### 5. 批量执行整理操作
+### 5. 实时刷新
+
+页面和桌面侧边栏会定时读取：
+
+```http
+GET /api/revision
+```
+
+分类、标签、资源目录、备注、别名、快速查看发生变化时，SQLite 触发器会递增 revision；页面检测到变化后自动重载分类树、标签和文件列表，不需要手动 F5。
+
+### 6. 资源目录
+
+```http
+GET /api/agent/roots
+POST /api/agent/roots
+PUT /api/agent/roots/<id>
+DELETE /api/agent/roots/<id>
+```
+
+添加目录：
+
+```json
+{"path": "F:\\video\\film"}
+```
+
+- `POST` 只添加到索引，不移动磁盘文件；随后调用扫描接口；
+- `PUT` 的 Body 为 `{"hidden": true}`，可隐藏目录；
+- `DELETE` 只移除索引关系，不删除磁盘文件。
+
+### 7. 扫描
+
+```http
+GET /api/agent/scan-status
+POST /api/agent/scan
+```
+
+```json
+{"refresh": true}
+```
+
+`POST /api/agent/scan` 会同步扫描全部资源目录并返回 `total` 和扫描状态；目录很大时 Agent 需要留足超时时间。
+
+### 8. 批量执行整理操作
 
 ```http
 POST /api/agent/apply
@@ -126,18 +168,52 @@ Content-Type: application/json
 ## 示例
 
 ```bash
-curl http://127.0.0.1:8765/api/agent/overview
+curl http://127.0.0.1:8848/api/agent/overview
 
-curl "http://127.0.0.1:8765/api/agent/files?q=字幕&limit=20"
+curl "http://127.0.0.1:8848/api/agent/files?q=字幕&limit=20"
 
-curl -X POST http://127.0.0.1:8765/api/agent/apply \
+curl -X POST http://127.0.0.1:8848/api/agent/roots \
+  -H "Content-Type: application/json" \
+  -d '{"path":"F:\\video\\film"}'
+
+curl -X POST http://127.0.0.1:8848/api/agent/scan \
+  -H "Content-Type: application/json" \
+  -d '{"refresh":true}'
+
+curl -X POST http://127.0.0.1:8848/api/agent/apply \
   -H "Content-Type: application/json" \
   -d '{"operations":[{"action":"create_tag","name":"待整理"}]}'
 ```
 
+### 新建「电影」分组并分类
+
+1. 先创建分组，拿到返回的 `id`：
+
+```json
+{"operations":[{"action":"create_category","name":"电影","is_group":true}]}
+```
+
+2. 在返回结果里读取分组 `id`，再创建子分类（例如科幻、动作、剧情）：
+
+```json
+{"operations":[
+  {"action":"create_category","name":"科幻","parent_id":7},
+  {"action":"create_category","name":"动作","parent_id":7},
+  {"action":"create_category","name":"剧情","parent_id":7}
+]}
+```
+
+3. 用 `/api/agent/files` 拿视频文件 ID，再批量归类：
+
+```json
+{"operations":[
+  {"action":"assign_category","category_id":8,"file_ids":["id1","id2"],"assign":true}
+]}
+```
+
 ## 注意
 
-- 整理结果写入 SQLite 后，网页/桌面版需要刷新一次才会显示最新分类/标签；
+- 整理结果写入 SQLite 后会递增内容版本号，网页和桌面侧边栏约 1.2 秒内自动刷新；
 - 删除分类/标签只删除 AnyFile 的归档关系，不删除磁盘文件；
 - 文件 ID 来自当前扫描，移动文件后旧 ID 失效；
 - 大批量整理建议分页读取文件，并先用 `dry_run` 校验。

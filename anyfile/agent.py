@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 from flask import Blueprint, jsonify, request
@@ -176,6 +177,12 @@ def create_agent_api(library: Library) -> Blueprint:
                 {"method": "GET", "path": "/api/agent/overview", "description": "分类树、标签、数量概览"},
                 {"method": "GET", "path": "/api/agent/files", "description": "按关键词/分类/标签/类型列出文件"},
                 {"method": "GET", "path": "/api/agent/files/<file_id>", "description": "单个文件详情"},
+                {"method": "GET", "path": "/api/agent/roots", "description": "资源目录列表"},
+                {"method": "POST", "path": "/api/agent/roots", "description": "添加资源目录，Body: {path}"},
+                {"method": "PUT", "path": "/api/agent/roots/<id>", "description": "显示/隐藏资源目录"},
+                {"method": "DELETE", "path": "/api/agent/roots/<id>", "description": "移除资源目录（不删除磁盘文件）"},
+                {"method": "GET", "path": "/api/agent/scan-status", "description": "扫描进度"},
+                {"method": "POST", "path": "/api/agent/scan", "description": "触发扫描，Body: {refresh: true}"},
                 {
                     "method": "POST",
                     "path": "/api/agent/apply",
@@ -364,6 +371,49 @@ def create_agent_api(library: Library) -> Blueprint:
             if category_id in nodes
         ]
         return jsonify(ok=True, item=item)
+
+    @bp.get("/roots")
+    def list_roots():
+        return jsonify(ok=True, roots=library.roots_payload())
+
+    @bp.post("/roots")
+    def add_root():
+        payload = request.get_json(silent=True) or {}
+        raw = str(payload.get("path") or "").strip().strip('"')
+        if not raw:
+            return jsonify(ok=False, error="请输入文件夹路径"), 400
+        path = Path(raw).expanduser()
+        if not path.is_dir():
+            return jsonify(ok=False, error="目录不存在或不可访问"), 400
+        library.add_root(path)
+        return jsonify(ok=True, roots=library.roots_payload())
+
+    @bp.put("/roots/<int:root_id>")
+    def update_root(root_id: int):
+        payload = request.get_json(silent=True) or {}
+        hidden = payload.get("hidden")
+        if not isinstance(hidden, bool):
+            return jsonify(ok=False, error="hidden 必须是布尔值"), 400
+        if not library.set_root_hidden(root_id, hidden):
+            return jsonify(ok=False, error="目录不存在"), 404
+        return jsonify(ok=True, roots=library.roots_payload())
+
+    @bp.delete("/roots/<int:root_id>")
+    def remove_root(root_id: int):
+        if not library.remove_root(root_id):
+            return jsonify(ok=False, error="目录不存在"), 404
+        return jsonify(ok=True, roots=library.roots_payload())
+
+    @bp.get("/scan-status")
+    def scan_status():
+        return jsonify(ok=True, status=library.scan_progress())
+
+    @bp.post("/scan")
+    def scan_now():
+        payload = request.get_json(silent=True) or {}
+        refresh = bool(payload.get("refresh") or request.args.get("refresh"))
+        items = library.scan(force=refresh)
+        return jsonify(ok=True, total=len(items), status=library.scan_progress())
 
     @bp.post("/apply")
     def apply_operations():

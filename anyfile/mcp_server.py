@@ -37,6 +37,37 @@ TOOLS: list[dict] = [
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
+        "name": "list_roots",
+        "description": "列出当前已加入 AnyFile 的资源目录（含 id、路径、是否存在、是否隐藏）。",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "add_root",
+        "description": "把一个本地文件夹加入资源目录；只影响索引，不移动磁盘文件。加入后调用 scan_library 刷新。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"path": {"type": "string", "description": "绝对路径，例如 F:\\video\\film"}},
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "remove_root",
+        "description": "从 AnyFile 移除资源目录（只移除索引关系，不删除磁盘文件）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}},
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "scan_library",
+        "description": "扫描全部资源目录并返回文件总数；大目录可能需要较长等待。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"refresh": {"type": "boolean", "default": False}},
+        },
+    },
+    {
         "name": "list_files",
         "description": (
             "列出/搜索文件，返回文件 id、名称、路径、基础分类、自定义分类和标签。"
@@ -209,6 +240,37 @@ class Organizer:
                 if category_id in nodes
             ]
         return items
+
+    def list_roots(self) -> dict:
+        return {"roots": self.library.roots_payload()}
+
+    def add_root(self, arguments: dict) -> dict:
+        raw = str(arguments.get("path") or "").strip().strip('"')
+        if not raw:
+            raise ValueError("path 不能为空")
+        path = Path(raw).expanduser()
+        if not path.is_dir():
+            raise ValueError(f"目录不存在或不可访问：{path}")
+        self.library.add_root(path)
+        return {"ok": True, "path": str(path.resolve()), "roots": self.library.roots_payload()}
+
+    def remove_root(self, arguments: dict) -> dict:
+        try:
+            root_id = int(arguments.get("id"))
+        except (TypeError, ValueError):
+            raise ValueError("id 必须是整数") from None
+        if not self.library.remove_root(root_id):
+            raise ValueError(f"资源目录不存在：{root_id}")
+        return {"ok": True, "roots": self.library.roots_payload()}
+
+    def scan_library(self, arguments: dict) -> dict:
+        refresh = bool(arguments.get("refresh", False))
+        items = self.library.scan(force=refresh)
+        return {
+            "ok": True,
+            "total": len(items),
+            "status": self.library.scan_progress(),
+        }
 
     def overview(self) -> dict:
         files = self._files()
@@ -497,6 +559,14 @@ class Organizer:
     def call(self, name: str, arguments: dict) -> dict:
         if name == "overview":
             return self.overview()
+        if name == "list_roots":
+            return self.list_roots()
+        if name == "add_root":
+            return self.add_root(arguments)
+        if name == "remove_root":
+            return self.remove_root(arguments)
+        if name == "scan_library":
+            return self.scan_library(arguments)
         if name == "list_files":
             return self.list_files(arguments)
         if name == "apply_operations":

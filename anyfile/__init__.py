@@ -122,6 +122,10 @@ def create_app(root: Path | None = None) -> Flask:
 
     # ------------------------------------------------------------------ API
 
+    @app.get("/api/revision")
+    def api_revision():
+        return jsonify(revision=library.db.content_revision())
+
     @app.get("/api/health")
     def health():
         return jsonify(

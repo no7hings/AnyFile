@@ -108,6 +108,9 @@ createApp({
       muted: false,
       uiReady: false,
       uiTimer: null,
+      contentRevision: 0,
+      _revisionTimer: null,
+      _syncingRemote: false,
       savedSelectedId: "",
       selectedIds: [],
       selected: null,
@@ -416,6 +419,7 @@ createApp({
     document.removeEventListener("click", this.onDocumentClick);
     clearTimeout(this.uiTimer);
     clearTimeout(this._queryTimer);
+    clearInterval(this._revisionTimer);
     this.unbindImageViewer();
   },
 
@@ -429,6 +433,8 @@ createApp({
       await this.loadQuickViews();
       await this.load();
       this.restoreSelection();
+      this.contentRevision = await this.fetchContentRevision();
+      this.startRevisionWatch();
     },
 
     async loadCategories() {
@@ -676,10 +682,12 @@ createApp({
       }
     },
 
-    async load(force = false) {
-      this.loading = true;
-      this.error = "";
-      this.startLoadingFeedback();
+    async load(force = false, silent = false) {
+      if (!silent) {
+        this.loading = true;
+        this.error = "";
+        this.startLoadingFeedback();
+      }
       try {
         const response = await fetch(`/api/files${force ? "?refresh=1" : ""}`, {
           headers: { Accept: "application/json" },
@@ -722,11 +730,44 @@ createApp({
           scanned_at: data.scanned_at || "",
         };
       } catch (err) {
-        this.error = `读取文件库失败：${err.message}`;
+        if (!silent) this.error = `读取文件库失败：${err.message}`;
       } finally {
-        this.loading = false;
-        this.stopLoadingFeedback();
+        if (!silent) {
+          this.loading = false;
+          this.stopLoadingFeedback();
+        }
         this.publishState();
+      }
+    },
+
+    async fetchContentRevision() {
+      try {
+        const response = await fetch("/api/revision", { headers: { Accept: "application/json" } });
+        const data = await response.json();
+        const revision = Number(data.revision);
+        return Number.isFinite(revision) ? revision : this.contentRevision;
+      } catch {
+        return this.contentRevision;
+      }
+    },
+
+    startRevisionWatch() {
+      clearInterval(this._revisionTimer);
+      this._revisionTimer = setInterval(() => this.pollContentRevision(), 1200);
+    },
+
+    async pollContentRevision() {
+      if (this._syncingRemote || this.loading || document.hidden) return;
+      const revision = await this.fetchContentRevision();
+      if (revision === this.contentRevision) return;
+      this.contentRevision = revision;
+      this._syncingRemote = true;
+      try {
+        await Promise.all([this.loadCategories(), this.loadTags(), this.loadQuickViews()]);
+        await this.load(false, true);
+        this.contentRevision = await this.fetchContentRevision();
+      } finally {
+        this._syncingRemote = false;
       }
     },
 
@@ -1512,6 +1553,7 @@ createApp({
         totalSizeText: this.totalSizeText,
         root: this.roots[0]?.path || this.library.root,
         muted: this.muted,
+        revision: this.contentRevision,
         rememberPlayback: this.rememberPlayback,
         tagFilters: this.tagFilters,
         roots: this.roots.map((root) => ({ id: root.id, path: root.path, name: root.name, exists: root.exists })),

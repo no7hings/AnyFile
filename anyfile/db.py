@@ -83,7 +83,11 @@ CREATE TABLE IF NOT EXISTS quick_views (
     mode TEXT PRIMARY KEY,
     sort INTEGER NOT NULL
 );
-PRAGMA user_version = 6;
+CREATE TABLE IF NOT EXISTS change_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at REAL NOT NULL
+);
+PRAGMA user_version = 7;
 """
 
 
@@ -109,8 +113,46 @@ class Database:
             self._adopt_orphan_categories()
             self._seed_quick_views()
             self._conn.commit()
+            self._ensure_revision_triggers()
         if had_database:
             self._backup_startup()
+
+    def _ensure_revision_triggers(self) -> None:
+        """任何分类/标签/资源目录变更都写入 change_log，供 UI 实时刷新。"""
+        tables = (
+            "category_nodes",
+            "category_files",
+            "tags",
+            "file_tags",
+            "file_aliases",
+            "file_notes",
+            "quick_views",
+            "roots",
+        )
+        for table in tables:
+            for operation in ("INSERT", "UPDATE", "DELETE"):
+                name = f"anyfile_rev_{table}_{operation.lower()}"
+                self._conn.execute(
+                    f"""CREATE TRIGGER IF NOT EXISTS {name}
+                    AFTER {operation} ON {table}
+                    BEGIN
+                        INSERT INTO change_log(created_at)
+                        VALUES (CAST(strftime('%s','now') AS REAL));
+                    END"""
+                )
+        self._conn.commit()
+
+    def bump_revision(self) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO change_log(created_at) VALUES (CAST(strftime('%s','now') AS REAL))"
+            )
+            self._conn.commit()
+
+    def content_revision(self) -> int:
+        with self._lock:
+            row = self._conn.execute("SELECT COALESCE(MAX(id), 0) AS rev FROM change_log").fetchone()
+        return int(row["rev"] if row else 0)
 
     def _backup_startup(self) -> None:
         """每次启动备份一次数据库，最多保留 10 份，防止误清理/迁移丢数据。"""

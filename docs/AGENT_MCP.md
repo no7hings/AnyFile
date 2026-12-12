@@ -5,7 +5,8 @@ AnyFile 把 MCP 服务直接合并进了 **Flask 网页后端**：`anyfile/mcp_h
 - 桌面版和网页版启动时 MCP 自动就绪，不需要单独的 `start-mcp.bat`，也不需要独立进程；
 - MCP 与页面共用同一个 `Library`、SQLite、分类/标签数据；
 - 不需要传 `ANYFILE_DATA`，MCP 读到的就是当前 AnyFile 实例的数据；
-- 只做归档、标签和分类管理，不移动或删除磁盘文件。
+- 只做归档、标签和分类管理，不移动或删除磁盘文件；
+- 所有写操作会触发内容版本号，网页和桌面侧边栏会实时刷新分类、标签和计数。
 
 ## 启动
 
@@ -48,6 +49,10 @@ DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `s
 | 工具 | 用途 |
 | --- | --- |
 | `overview` | 基础分类、自定义分类树、标签及数量 |
+| `list_roots` | 列出资源目录 |
+| `add_root` | 添加本地资源目录（如 `F:\video\film`） |
+| `remove_root` | 移除资源目录，不删除磁盘文件 |
+| `scan_library` | 扫描全部资源目录，大目录需要较长等待 |
 | `list_files` | 按关键词 / 分类 / 标签 / 类型列出文件，拿到文件 ID |
 | `create_category` | 新建自定义分类或分组 |
 | `update_category` | 改名或修改扩展名 |
@@ -62,11 +67,20 @@ DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `s
 
 ## 推荐使用顺序
 
-1. 调用 `overview` 了解已有分类和标签；
-2. 调用 `list_files` 搜索目标文件并拿到 `id`；
-3. 先用 `apply_operations` + `dry_run=true` 校验计划；
-4. 再实际执行；
-5. 在 AnyFile 页面刷新查看结果。
+1. `list_roots` 看已有资源目录；没有目标目录就 `add_root`，再 `scan_library`；
+2. 调用 `overview` 了解已有分类和标签；
+3. 调用 `list_files` 搜索目标文件并拿到 `id`；
+4. 先用 `apply_operations` + `dry_run=true` 校验计划；
+5. 再实际执行；
+6. AnyFile 页面约 1.2 秒内自动刷新分类树、标签和文件列表，无需手动刷新。
+
+### 分类电影示例
+
+1. `create_category`：`{"name":"电影","is_group":true}`，拿到分组 id；
+2. 再创建子分类：`{"name":"科幻","parent_id":<分组id>}`，动作/剧情等同理；
+3. `list_files` 过滤 `kind=video`，获取文件 id；
+4. `assign_category` 直接把文件加入对应子分类；
+5. 最后刷新 AnyFile 页面。
 
 ## 协议
 
@@ -76,8 +90,13 @@ DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `s
 - `tools/call` 同时返回文本 JSON 和 `structuredContent`，便于不同客户端读取；
 - 服务无状态，每个 POST 都可独立处理，不依赖会话 ID。
 
-## 安全
+## 安全边界
 
-- MCP 与 Web 后端共用 `127.0.0.1` 本地监听，不额外监听公网；
-- 删除分类/标签只影响 AnyFile 归档关系；
-- 如果同一时间桌面版正在运行，SQLite 使用 WAL，可并发读取；批量整理后刷新界面即可。
+MCP 是“整理归档”的工具层，不是文件操作层：
+
+- **不会移动、重命名或删除磁盘文件**；
+- `add_root` / `remove_root` 只增删索引里的资源目录记录，不碰目录内容；
+- 删除分类/标签只删除 AnyFile 的归档关系，不删除文件；
+- 所有分类/标签/备注/别名变更只写 SQLite，并自动递增 revision 让 UI 实时刷新；
+- 写库前有启动自动备份（`~/.any-file/backups/`），批量操作可先用 `dry_run` 预览；
+- MCP 与 Web 后端共用 `127.0.0.1` 本地监听，不额外监听公网。

@@ -541,6 +541,7 @@ class Library:
                 self._index = {item["id"]: item for item in items}
                 self._scanned_at = time.time()
 
+            self.db.bump_revision()
             return list(items)
 
     def _walk(self) -> list[dict]:
