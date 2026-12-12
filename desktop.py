@@ -86,6 +86,7 @@ try:
         QSizePolicy,
         QStackedWidget,
         QSplitter,
+        QSplitterHandle,
         QSlider,
         QStyle,
         QStyledItemDelegate,
@@ -756,6 +757,20 @@ class TagEditDialog(QDialog):
             if tag_id is not None and item.checkState() == Qt.Checked:
                 result.append(int(tag_id))
         return result
+
+
+class DetailScrollArea(QScrollArea):
+    """让详情内容始终跟随视口宽度，避免详情栏变宽后内部仍保持旧宽度。"""
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        widget = self.widget()
+        if widget is None:
+            return
+        width = max(1, self.viewport().width())
+        if widget.width() != width:
+            widget.setMinimumWidth(width)
+            widget.setMaximumWidth(width)
 
 
 class DetailPanel(QWidget):
@@ -4207,6 +4222,22 @@ class CategoryTree(QTreeWidget):
         self.drop_handler(file_ids, str(key or ""), bool(is_group), node_id)
 
 
+class SidebarSplitterHandle(QSplitterHandle):
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        hovered = self.underMouse()
+        painter.fillRect(self.rect(), QColor("#242424" if hovered else "#1f1f1f"))
+        painter.fillRect(
+            QRect(0, 0, self.width(), 1),
+            QColor("#4a415f" if hovered else "#333333"),
+        )
+
+
+class SidebarSplitter(QSplitter):
+    def createHandle(self) -> QSplitterHandle:  # noqa: N802
+        return SidebarSplitterHandle(self.orientation(), self)
+
+
 class AnyFileWindow(QMainWindow):
     def __init__(self, base_url: str, root: Path):
         super().__init__()
@@ -4300,8 +4331,8 @@ class AnyFileWindow(QMainWindow):
     def _build_sidebar(self) -> None:
         panel = QWidget()
         layout = QVBoxLayout(panel)
-        # 右侧不留内边距，分类/标签之间的 splitter 横线才能接到 dock 竖分割线。
-        layout.setContentsMargins(18, 10, 0, 10)
+        # splitter 本身铺满侧栏；内容缩进放到 tree 包装层和标签面板里。
+        layout.setContentsMargins(0, 10, 0, 10)
         layout.setSpacing(8)
 
         self.tree = CategoryTree()
@@ -4325,17 +4356,22 @@ class AnyFileWindow(QMainWindow):
         self.tree.itemCollapsed.connect(self._on_category_expansion_changed)
         self._rebuild_categories()
 
-        splitter = QSplitter(Qt.Vertical)
+        splitter = SidebarSplitter(Qt.Vertical)
         splitter.setObjectName("sidebarSplitter")
         splitter.setChildrenCollapsible(False)
         splitter.setHandleWidth(5)
         self.sidebar_splitter = splitter
         splitter.splitterMoved.connect(self._save_sidebar_splitter)
-        splitter.addWidget(self.tree)
+        self.tree_container = QWidget()
+        tree_layout = QVBoxLayout(self.tree_container)
+        tree_layout.setContentsMargins(18, 0, 2, 0)
+        tree_layout.setSpacing(0)
+        tree_layout.addWidget(self.tree)
+        splitter.addWidget(self.tree_container)
 
         self.tag_panel = QWidget()
         tag_layout = QVBoxLayout(self.tag_panel)
-        tag_layout.setContentsMargins(0, 4, 0, 0)
+        tag_layout.setContentsMargins(18, 4, 0, 0)
         tag_layout.setSpacing(2)
 
         tag_header = QHBoxLayout()
@@ -5327,10 +5363,12 @@ class AnyFileWindow(QMainWindow):
 
     def _build_detail(self) -> None:
         self.detail = DetailPanel(self)
-        scroll = QScrollArea()
+        self.detail.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        scroll = DetailScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(self.detail)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.detail_scroll = scroll
 
         self.detail_dock = QDockWidget("详情", self)
         self.detail_dock.setObjectName("detailDock")
