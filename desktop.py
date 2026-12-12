@@ -642,6 +642,7 @@ class DockTitleBar(QWidget):
         title: str,
         menu_button: QToolButton | None = None,
         title_button: QToolButton | None = None,
+        extra_widget: QWidget | None = None,
     ):
         super().__init__()
         self.setObjectName("dockTitleBar")
@@ -658,6 +659,8 @@ class DockTitleBar(QWidget):
             label.setObjectName("dockTitleLabel")
             layout.addWidget(label)
         layout.addStretch(1)
+        if extra_widget is not None:
+            layout.addWidget(extra_widget)
         if menu_button is not None:
             layout.addWidget(menu_button)
 
@@ -4709,14 +4712,13 @@ class AnyFileWindow(QMainWindow):
         tree_layout = QVBoxLayout(self.tree_container)
         tree_layout.setContentsMargins(18, 0, 2, 0)
         tree_layout.setSpacing(0)
-        self.category_toolbar = QHBoxLayout()
-        category_toolbar = self.category_toolbar
-        category_toolbar.setContentsMargins(0, 0, 0, 4)
-        category_toolbar.setSpacing(4)
-        category_toolbar.addStretch(1)
+        self.category_controls = QWidget()
+        category_controls = QHBoxLayout(self.category_controls)
+        category_controls.setContentsMargins(0, 0, 0, 0)
+        category_controls.setSpacing(4)
         empty_category_label = QLabel("空分类")
         empty_category_label.setObjectName("tagToggleLabel")
-        category_toolbar.addWidget(empty_category_label)
+        category_controls.addWidget(empty_category_label)
         self.show_empty_categories = CapsuleSwitch()
         self.show_empty_categories.setAccessibleName("显示空分类")
         self.show_empty_categories.setToolTip("开启时显示没有文件的分类；关闭后隐藏空分类和空分组")
@@ -4724,8 +4726,7 @@ class AnyFileWindow(QMainWindow):
             self._settings().value("ui/showEmptyCategories", True, type=bool)
         )
         self.show_empty_categories.toggled.connect(self._toggle_show_empty_categories)
-        category_toolbar.addWidget(self.show_empty_categories)
-        tree_layout.addLayout(category_toolbar)
+        category_controls.addWidget(self.show_empty_categories)
         tree_layout.addWidget(self.tree)
         splitter.addWidget(self.tree_container)
 
@@ -4742,15 +4743,14 @@ class AnyFileWindow(QMainWindow):
         tag_title.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         tag_title_row.addWidget(tag_title)
         tag_title_row.addStretch(1)
-        tag_layout.addLayout(tag_title_row)
-
-        tag_header = QHBoxLayout()
-        tag_header.setContentsMargins(0, 0, 0, 4)
-        tag_header.addStretch(1)
+        self.tag_controls = QWidget()
+        tag_controls = QHBoxLayout(self.tag_controls)
+        tag_controls.setContentsMargins(0, 0, 0, 0)
+        tag_controls.setSpacing(4)
         empty_label = QLabel("空标签")
         empty_label.setObjectName("tagToggleLabel")
         empty_label.setToolTip("开启时显示当前分类下数量为 0 的标签")
-        tag_header.addWidget(empty_label)
+        tag_controls.addWidget(empty_label)
         self.show_empty_tags = CapsuleSwitch()
         self.show_empty_tags.setAccessibleName("显示空标签")
         self.show_empty_tags.setToolTip("开启时显示当前分类下数量为 0 的标签")
@@ -4758,15 +4758,16 @@ class AnyFileWindow(QMainWindow):
             self._settings().value("ui/showEmptyTags", True, type=bool)
         )
         self.show_empty_tags.toggled.connect(self._toggle_show_empty_tags)
-        tag_header.addWidget(self.show_empty_tags)
+        tag_controls.addWidget(self.show_empty_tags)
         self.tag_add_button = QToolButton(self.tag_panel)
         self.tag_add_button.setObjectName("tagAdd")
         self.tag_add_button.setText("⋯")
         self.tag_add_button.setToolTip("新建标签或标签分组")
         self.tag_add_button.setCursor(Qt.PointingHandCursor)
         self.tag_add_button.clicked.connect(self._show_tag_add_menu)
-        tag_header.addWidget(self.tag_add_button)
-        tag_layout.addLayout(tag_header)
+        tag_controls.addWidget(self.tag_add_button)
+        tag_title_row.addWidget(self.tag_controls)
+        tag_layout.addLayout(tag_title_row)
 
         self.tag_scroll = QScrollArea()
         self.tag_scroll.setWidgetResizable(True)
@@ -4802,7 +4803,7 @@ class AnyFileWindow(QMainWindow):
         self.sidebar_menu.addSeparator()
         self.sidebar_menu.addAction("打开资源文件夹", self.window_open_folder)
         self.sidebar_menu_button.setMenu(self.sidebar_menu)
-        self.category_toolbar.addWidget(self.sidebar_menu_button)
+        self.category_controls.layout().addWidget(self.sidebar_menu_button)
 
         self.space_button = QToolButton(self)
         self.space_button.setObjectName("spaceSwitcher")
@@ -4818,7 +4819,13 @@ class AnyFileWindow(QMainWindow):
         self.sidebar_dock = QDockWidget("分类", self)
         self.sidebar_dock.setObjectName("sidebarDock")
         self.sidebar_dock.setWidget(panel)
-        self.sidebar_dock.setTitleBarWidget(DockTitleBar(self.sidebar_dock, "分类"))
+        self.sidebar_dock.setTitleBarWidget(
+            DockTitleBar(
+                self.sidebar_dock,
+                "分类",
+                extra_widget=self.category_controls,
+            )
+        )
         self.sidebar_dock.setMinimumWidth(190)
         self.sidebar_dock.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
         self.sidebar_dock.setFeatures(
