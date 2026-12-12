@@ -166,7 +166,7 @@ QDockWidget::title { background: #1f1f1f; padding: 8px 12px; border-bottom: 1px 
 QDockWidget::close-button, QDockWidget::float-button { background: transparent; border: none; padding: 2px; }
 QDockWidget::close-button:hover, QDockWidget::float-button:hover { background: rgba(184,169,221,0.16); border-radius: 4px; }
 
-QMainWindow::separator { background: #3a3a3a; width: 2px; height: 2px; border: none; margin: 0; }
+QMainWindow::separator { background: #3a3a3a; width: 1px; height: 2px; border: none; margin: 0; }
 QMainWindow::separator:hover { background: #5a5a5e; }
 
 QTreeWidget { background: transparent; border: none; outline: none; padding: 6px 0 6px 0; selection-background-color: transparent; selection-color: #e9e1fa; }
