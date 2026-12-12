@@ -9,7 +9,7 @@
 
 ## 快速开始
 
-双击 **`AnyFile.bat`** → 打开 AnyFile 桌面窗口。
+双击 **`AnyFile.bat`** → 由 `AnyFile.vbs` 以正常用户权限启动 Python，打开 AnyFile 桌面窗口。
 
 也可以：
 
@@ -49,7 +49,8 @@
 AnyFile/
 ├─ app.py                 # 网页版入口（Flask）
 ├─ desktop.py             # 桌面版入口（内置 Flask 线程 + PySide6 WebEngine + QDock + QtMultimedia）
-├─ AnyFile.bat            # 双击启动桌面版
+├─ AnyFile.bat            # 双击启动桌面版（调用 AnyFile.vbs）
+├─ AnyFile.vbs            # 通过 ShellExecute 以正常用户权限启动 Python
 ├─ requirements.txt       # Flask / imageio-ffmpeg / PySide6
 ├─ anyfile/
 │  ├─ __init__.py         # create_app、Flask 页面与全部 HTTP API
@@ -278,7 +279,8 @@ AnyFile 提供两种给 Agent 整理分类和标签的接入方式：
 - 旧版项目内 `data/` 如果存在且用户目录还没有数据库，首次启动会**复制**到 `~/.any-file`；复制后项目 `data/` 不再被读写，也不会被当作缓存清理。
 - `ANYFILE_DATA` 只在 `ANYFILE_TESTING=1` 时用于自动化测试隔离；正常使用即使误设也不会改变数据目录。
 - 如果 `~/.any-file` 不可写，程序会明确报错并退出，**不会**偷偷回退到项目目录或临时目录。
-- 启动提示无法写入 `~/.any-file` 时：不要从受限终端/沙箱/IDE 终端启动，直接在资源管理器中双击 `AnyFile.bat`；仍失败再检查安全软件是否拦截 `python.exe` 写用户目录。
+- 如果 `AnyFile.bat` 被安全软件/终端以低权限运行，双击时也可能无法写 `~/.any-file`；`AnyFile.vbs` 会通过 Windows Shell 重新启动 Python，避免继承低权限。
+- 仍提示无法写入时，用任务管理器「文件 → 运行新任务」启动 `AnyFile.bat`，或检查安全软件是否拦截 `python.exe`。
 - 清理项目目录时永远不要删除 `~/.any-file`；数据库启动备份在 `~/.any-file/backups/`。
 
 ## 配置

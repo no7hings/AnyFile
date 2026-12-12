@@ -23,6 +23,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+# 默认软件渲染；允许外部环境变量覆盖。放在 Qt/PySide6 初始化之前。
+os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-gpu")
+os.environ.setdefault("QT_OPENGL", "software")
+
 try:
     from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, QUrl
     from PySide6.QtGui import (

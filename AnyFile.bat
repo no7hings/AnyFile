@@ -13,17 +13,16 @@ if not exist "python\python.exe" (
     exit /b 1
 )
 
-if not defined QTWEBENGINE_CHROMIUM_FLAGS set QTWEBENGINE_CHROMIUM_FLAGS=--no-sandbox --disable-gpu
-if not defined QT_OPENGL set QT_OPENGL=software
+if not exist "AnyFile.vbs" (
+    echo.
+    echo [AnyFile] AnyFile.vbs not found.
+    echo Please keep the project folder complete.
+    echo.
+    pause
+    exit /b 1
+)
 
-echo ============================================================
-echo   AnyFile - local file workspace
-echo   Starting desktop (PySide6 + WebEngine)...
-echo   Close the window to exit.
-echo ============================================================
-echo.
-
-"python\python.exe" desktop.py %*
+wscript //nologo "%~dp0AnyFile.vbs" %*
 if errorlevel 1 (
     echo.
     echo AnyFile failed to start. See the message above.
