@@ -112,6 +112,8 @@ createApp({
       uiReady: false,
       uiTimer: null,
       contentRevision: 0,
+      categoryRevision: "",
+      tagRevision: "",
       _revisionTimer: null,
       _syncingRemote: false,
       _uiCommandTimer: null,
@@ -471,7 +473,10 @@ createApp({
       await this.loadQuickViews();
       await this.load();
       this.restoreSelection();
-      this.contentRevision = await this.fetchContentRevision();
+      const initialRevision = await this.fetchContentRevision();
+      this.contentRevision = initialRevision.revision;
+      this.categoryRevision = initialRevision.categories;
+      this.tagRevision = initialRevision.tags;
       this.startRevisionWatch();
       this.startUiCommandWatch();
     },
@@ -788,9 +793,17 @@ createApp({
         const response = await fetch("/api/revision", { headers: { Accept: "application/json" } });
         const data = await response.json();
         const revision = Number(data.revision);
-        return Number.isFinite(revision) ? revision : this.contentRevision;
+        return {
+          revision: Number.isFinite(revision) ? revision : this.contentRevision,
+          categories: String(data.categories || ""),
+          tags: String(data.tags || ""),
+        };
       } catch {
-        return this.contentRevision;
+        return {
+          revision: this.contentRevision,
+          categories: this.categoryRevision,
+          tags: this.tagRevision,
+        };
       }
     },
 
@@ -801,9 +814,11 @@ createApp({
 
     async pollContentRevision() {
       if (this._syncingRemote || this.loading || document.hidden) return;
-      const revision = await this.fetchContentRevision();
-      if (revision === this.contentRevision) return;
-      this.contentRevision = revision;
+      const next = await this.fetchContentRevision();
+      if (next.revision === this.contentRevision) return;
+      this.contentRevision = next.revision;
+      this.categoryRevision = next.categories;
+      this.tagRevision = next.tags;
       this._syncingRemote = true;
       try {
         await Promise.all([
@@ -813,7 +828,10 @@ createApp({
         ]);
         await this.loadQuickViews();
         await this.load(false, true);
-        this.contentRevision = await this.fetchContentRevision();
+        const refreshed = await this.fetchContentRevision();
+        this.contentRevision = refreshed.revision;
+        this.categoryRevision = refreshed.categories;
+        this.tagRevision = refreshed.tags;
       } finally {
         this._syncingRemote = false;
       }
@@ -865,6 +883,13 @@ createApp({
       if (action === "set_mode") {
         const mode = String(args.mode || "");
         if (!mode) throw new Error("缺少 mode");
+        const valid =
+          TABS.some((tab) => tab.key === mode) ||
+          this.basicCategories.some((category) => category.key === mode) ||
+          this.customCategories.some((category) => category.key === mode) ||
+          mode.startsWith("custom_group:") ||
+          this.tags.some((tag) => `tag:${tag.id}` === mode);
+        if (!valid) throw new Error("无效分类");
         this.page = 1;
         this.mode = mode;
         return { mode: this.mode };
@@ -877,7 +902,10 @@ createApp({
       }
       if (action === "set_tag_filters") {
         const values = Array.isArray(args.tag_filters) ? args.tag_filters : [];
-        this.tagFilters = values.map(Number).filter((id) => Number.isFinite(id));
+        const allowed = new Set(this.tags.map((tag) => Number(tag.id)));
+        this.tagFilters = values
+          .map(Number)
+          .filter((id) => Number.isFinite(id) && allowed.has(id));
         return { tag_filters: this.tagFilters };
       }
       if (action === "select_file") {
@@ -1807,6 +1835,8 @@ createApp({
         muted: this.muted,
         viewMode: this.viewMode,
         revision: this.contentRevision,
+        categoryRevision: this.categoryRevision,
+        tagRevision: this.tagRevision,
         rememberPlayback: this.rememberPlayback,
         tagFilters: this.tagFilters,
         roots: this.roots.map((root) => ({ id: root.id, path: root.path, name: root.name, exists: root.exists })),

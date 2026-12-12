@@ -4288,6 +4288,8 @@ class AnyFileWindow(QMainWindow):
         self._last_selected = ""
         self._last_mode = ""
         self._content_revision: int | None = None
+        self._category_revision: str | None = None
+        self._tag_revision: str | None = None
         self._mode_candidate = ""
         self._mode_candidate_count = 0
         self._pending_mode: str | None = None
@@ -4337,6 +4339,7 @@ class AnyFileWindow(QMainWindow):
         self._build_detail()
         self._build_menus()
         self._build_statusbar()
+        self._prime_revision_hashes()
 
         self._restore_layout()
         self.view.load(QUrl(self.base_url + "/"))
@@ -4691,6 +4694,20 @@ class AnyFileWindow(QMainWindow):
             return data.get("tags") or []
         except Exception:  # noqa: BLE001
             return []
+
+    def _prime_revision_hashes(self) -> None:
+        """记录启动时的分类/标签签名，避免首次页面状态到达前错过外部修改。"""
+        try:
+            with urllib.request.urlopen(f"{self.base_url}/api/revision", timeout=4) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except Exception:  # noqa: BLE001
+            return
+        categories = str(data.get("categories") or "")
+        tags = str(data.get("tags") or "")
+        if categories:
+            self._category_revision = categories
+        if tags:
+            self._tag_revision = tags
 
     def _fetch_tag_groups(self) -> list[dict]:
         try:
@@ -5500,12 +5517,22 @@ class AnyFileWindow(QMainWindow):
 
         revision = state.get("revision")
         if isinstance(revision, (int, float)):
-            revision = int(revision)
-            if self._content_revision is None:
-                self._content_revision = revision
-            elif revision != self._content_revision:
-                self._content_revision = revision
+            self._content_revision = int(revision)
+
+        category_revision = state.get("categoryRevision")
+        if isinstance(category_revision, str) and category_revision:
+            if self._category_revision is None:
+                self._category_revision = category_revision
+            elif category_revision != self._category_revision:
+                self._category_revision = category_revision
                 self._rebuild_categories()
+
+        tag_revision = state.get("tagRevision")
+        if isinstance(tag_revision, str) and tag_revision:
+            if self._tag_revision is None:
+                self._tag_revision = tag_revision
+            elif tag_revision != self._tag_revision:
+                self._tag_revision = tag_revision
                 self._rebuild_tags()
 
         counts = state.get("counts") or {}

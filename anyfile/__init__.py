@@ -4,6 +4,7 @@ from __future__ import annotations
 
 __version__ = "1.0.0"
 
+import hashlib
 import json
 import threading
 from pathlib import Path
@@ -167,7 +168,26 @@ def create_app(root: Path | None = None) -> Flask:
 
     @app.get("/api/revision")
     def api_revision():
-        return jsonify(revision=library.db.content_revision())
+        def signature(value) -> str:
+            payload = json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+            return hashlib.sha1(payload.encode("utf-8")).hexdigest()
+
+        return jsonify(
+            revision=library.db.content_revision(),
+            categories=signature(
+                {
+                    "nodes": library.db.category_nodes(),
+                    "files": library.db.category_file_map(),
+                    "basic": library.basic_categories_payload(),
+                }
+            ),
+            tags=signature(
+                {
+                    "tags": library.db.tags(),
+                    "groups": library.db.tag_groups(),
+                }
+            ),
+        )
 
     @app.get("/api/health")
     def health():
