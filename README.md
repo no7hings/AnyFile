@@ -7,7 +7,7 @@
 
 ## 快速开始
 
-双击 **`start.bat`** → 打开 AnyFile 桌面窗口。
+双击 **`AnyFile.bat`** → 打开 AnyFile 桌面窗口。
 
 也可以：
 
@@ -46,7 +46,7 @@
 AnyFile/
 ├─ app.py                 # 网页版入口（Flask）
 ├─ desktop.py             # 桌面版入口（内置 Flask 线程 + PySide6 WebEngine + QDock + QtMultimedia）
-├─ start.bat              # 双击启动桌面版
+├─ AnyFile.bat              # 双击启动桌面版
 ├─ start-web.bat          # 双击启动网页版
 ├─ start-mcp.bat          # 启动 MCP stdio 服务
 ├─ requirements.txt       # Flask / imageio-ffmpeg / PySide6
@@ -223,7 +223,7 @@ $env:PYTHONIOENCODING='utf-8'
 - `--screenshot-mode` 可选：`grid`、`video`、`image`、`audio`、`file`、`selected`、`settings`、`muted`、`detailmenu`、`sortmenu`、`pagemenu`、`selectall`。
 - 页面静态资源设置为 `no-store`，改 JS/CSS 后刷新页面即可；改 Python、模板结构或原生控件后必须完全重启桌面程序。
 - Windows 中文路径/终端输出可能乱码；`PYTHONIOENCODING=utf-8`，读取文件优先用编辑器/read 工具而不是依赖终端 `cat`。
-- QtWebEngine 当前由 `start.bat` 设置 `QTWEBENGINE_CHROMIUM_FLAGS=--no-sandbox --disable-gpu`、`QT_OPENGL=software`；本机 GPU 初始化失败时不要删这两行。
+- QtWebEngine 当前由 `AnyFile.bat` 设置 `QTWEBENGINE_CHROMIUM_FLAGS=--no-sandbox --disable-gpu`、`QT_OPENGL=software`；本机 GPU 初始化失败时不要删这两行。
 - 不要同时用两个桌面实例写同一个 `ANYFILE_DATA`，SQLite 和 WebEngine 缓存都可能冲突。
 
 ### 11. 已知限制 / 待办
@@ -279,7 +279,7 @@ AnyFile 提供两种给 Agent 整理分类和标签的接入方式：
 
 | 方式 | 说明 |
 | --- | --- |
-| `--root` | 额外添加一个资源目录，例如 `start.bat D:\Videos` 或 `python app.py --root D:\Videos` |
+| `--root` | 额外添加一个资源目录，例如 `AnyFile.bat D:\Videos` 或 `python app.py --root D:\Videos` |
 | `ANYFILE_ROOT` | 环境变量；首次启动（还没有任何目录）时作为默认目录 |
 | `ANYFILE_DATA` | 覆盖用户数据目录（测试隔离用） |
 | `--port` | 服务端口，默认 `8848`，被占用时自动换一个空闲端口 |
@@ -360,7 +360,7 @@ git diff --cached --stat
 ## 说明
 
 - 视频缩略图依赖 ffmpeg，项目通过 `imageio-ffmpeg` 自带可执行文件，无需单独安装。
-- 桌面版启动脚本默认加了 `--disable-gpu`（当前机器的 GPU 初始化会失败，软件渲染足够），显卡正常可删掉 `start.bat` 里的两行环境变量。
+- 桌面版启动脚本默认加了 `--disable-gpu`（当前机器的 GPU 初始化会失败，软件渲染足够），显卡正常可删掉 `AnyFile.bat` 里的两行环境变量。
 - QtWebEngine 官方构建不含 H.264，所以桌面版双击视频会打开原生播放器；网页版直接使用浏览器播放。
 - 浏览器能直接播放的格式取决于编码：MP4(H.264/AAC) 最稳；RMVB、部分 AVI/MKV 会提示用系统播放器打开。
 - `~/.any-file` 可以随时删除：下次启动会重新建立 SQLite 索引并重新生成缩略图/预览，界面状态也会重置。
