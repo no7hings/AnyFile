@@ -301,6 +301,18 @@ createApp({
   },
 
   watch: {
+    current(value) {
+      document.body.classList.toggle(
+        "no-scroll",
+        Boolean(value) || Boolean(this.settingsOpen)
+      );
+    },
+    settingsOpen(value) {
+      document.body.classList.toggle(
+        "no-scroll",
+        Boolean(value) || Boolean(this.current)
+      );
+    },
     mode() {
       this.page = 1;
       this.publishState();

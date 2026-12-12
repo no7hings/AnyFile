@@ -85,6 +85,7 @@ html[data-theme="light"] {
 
 html {
   color-scheme: dark;
+  overflow-y: scroll;
 }
 
 html,
@@ -1872,7 +1873,7 @@ code.inline {
 
 /* 滚动条 */
 ::-webkit-scrollbar {
-  width: 10px;
+  width: 12px;
   height: 10px;
 }
 
@@ -1881,13 +1882,14 @@ code.inline {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--line);
-  border-radius: 4px;
+  min-height: 42px;
+  background: rgba(184, 169, 221, 0.58);
+  border-radius: 6px;
   border: 2px solid var(--bg);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--line-strong);
+  background: var(--accent-line);
 }
 
 /* ---------------------------------------------------------------- 响应式 */
