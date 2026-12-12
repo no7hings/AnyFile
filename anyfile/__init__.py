@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory
 
 from .config import ASSET_DIR, KIND_LABELS, data_dir, media_root_from_env
+from .content_search import ContentSearchManager
 from .documents import DOCUMENT_EXTENSIONS, extract_document
 from .library import Library, placeholder_svg
 from .spaces import SpaceManager
@@ -111,6 +112,8 @@ def create_app(root: Path | None = None) -> Flask:
     media_root = Path(root).expanduser().resolve() if root else media_root_from_env()
     library = SpaceManager(initial_root=media_root)
     app.extensions["library"] = library
+    content_search = ContentSearchManager(lambda: library.current)
+    app.extensions["content_search"] = content_search
 
     from .agent import create_agent_api
 
@@ -187,6 +190,38 @@ def create_app(root: Path | None = None) -> Flask:
             ),
         )
 
+    @app.post("/api/content-search")
+    def api_content_search_start():
+        payload = request.get_json(silent=True) or {}
+        try:
+            job = content_search.start(
+                str(payload.get("query") or ""),
+                case_sensitive=bool(payload.get("case_sensitive")),
+                max_results=int(payload.get("max_results") or 100),
+            )
+        except (TypeError, ValueError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+        return jsonify(ok=True, job=job)
+
+    @app.get("/api/content-search/<job_id>")
+    def api_content_search_status(job_id: str):
+        try:
+            job = content_search.snapshot(
+                job_id,
+                include_results=True,
+            )
+        except KeyError:
+            return jsonify(ok=False, error="搜索任务不存在"), 404
+        return jsonify(ok=True, job=job)
+
+    @app.post("/api/content-search/<job_id>/cancel")
+    def api_content_search_cancel(job_id: str):
+        try:
+            job = content_search.cancel(job_id)
+        except KeyError:
+            return jsonify(ok=False, error="搜索任务不存在"), 404
+        return jsonify(ok=True, job=job)
+
     @app.get("/api/health")
     def health():
         return jsonify(
@@ -239,6 +274,7 @@ def create_app(root: Path | None = None) -> Flask:
             return jsonify(ok=False, error="空间不存在"), 404
         except ValueError as exc:
             return jsonify(ok=False, error=str(exc)), 400
+        content_search.cancel_all()
         return jsonify(
             ok=True,
             active=result["active"],
@@ -254,6 +290,7 @@ def create_app(root: Path | None = None) -> Flask:
             return jsonify(ok=False, error="空间不存在"), 404
         except ValueError as exc:
             return jsonify(ok=False, error=str(exc)), 400
+        content_search.cancel_all()
         return jsonify(
             ok=True,
             space=space,

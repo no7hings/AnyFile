@@ -147,6 +147,9 @@ QStackedWidget { background: #1f1f1f; }
 QLineEdit { background: #1f1f1f; border: 1px solid #3a3a3a; border-radius: 4px; padding: 5px 8px; color: #f2f2f3; }
 QLineEdit:focus { border-color: rgba(184,169,221,0.45); }
 QCheckBox { color: #c9c9cf; font-size: 12px; spacing: 6px; }
+QProgressBar { background: #2a2a2a; border: 1px solid #3a3a3a; border-radius: 4px; min-height: 10px; max-height: 10px; text-align: center; }
+QProgressBar::chunk { background: #b8a9dd; border-radius: 3px; }
+QLabel#contentSearchTitle { color: #f2f2f3; font-size: 15px; font-weight: 650; }
 QComboBox { background: #262626; border: 1px solid #3a3a3a; border-radius: 4px; padding: 4px 28px 4px 9px; color: #e6e6ea; min-width: 90px; min-height: 22px; }
 QComboBox:hover { border-color: #4a4a4a; }
 QComboBox:focus { border-color: rgba(184,169,221,0.55); }

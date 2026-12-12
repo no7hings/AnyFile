@@ -21,6 +21,8 @@
 
 ## 功能
 
+- **文档内容搜索**：菜单「工具 → 文档内容搜索…」或 `Ctrl+Shift+F` 打开独立搜索窗口；搜索当前空间索引中的全部文本文档（TXT、Markdown、CSV、日志、代码、DOCX、XLSX、PPTX），窗口显示扫描/搜索进度，搜索完成后弹出结果窗口；结果按文件列出匹配次数，并展示每条命中内容前后 5 行，不在搜索过程中实时刷新结果。
+
 - **拖拽归档**：把文件卡片拖到左侧自定义分类上，可批量把选中的资源加入该分类；基础分类按扩展名自动归类，不接受手动投放。自定义分类/分组也可以拖到其他分组或子分组下，调整分类层级。
 - **多空间隔离**：窗口右上角是空间切换器，可切换、新建或进入空间管理；设置里的「空间管理」支持新建/重命名/切换/删除，资源目录页顶部会明确显示当前正在配置的空间；默认空间沿用现有数据库；新空间使用独立数据库、独立资源目录、独立分类/标签/快速查看，没有“全部空间”聚合视图。
 - **多资源目录**：点右上角设置按钮（桌面版会打开同一个原生设置窗口，也可用「文件 → 设置…」或 `Ctrl+,`）添加任意多个文件夹，各自递归扫描全部子目录；移除目录只影响索引，不会动磁盘文件。扫描目录使用多线程队列，添加大目录时接口立即返回，扫描在后台请求中并行完成；扫描期间页面显示骨架屏、顶部进度条、旋转加载图标和已发现文件数，长时间扫描也会持续显示已用时间。 每个目录可设置**扩展名白名单**（例如只显示 `mkv, mp4`），被过滤的文件不会进入索引。 每个目录还提供「相同内容只保留一份」开关，按文件内容去重，不删除磁盘文件。
@@ -67,6 +69,8 @@ AnyFile/
 │  ├─ desktop_widgets.py  # 详情面板、Dock 标题、流式布局等
 │  ├─ desktop_theme.py    # 主题色、QSS、调色板
 │  ├─ desktop_utils.py    # 格式化、字幕、图标和配置读取
+│  ├─ content_search.py   # 当前空间文档内容搜索任务与上下文匹配
+│  ├─ desktop_content_search.py # 独立内容搜索窗口和结果窗口
 │  ├─ mcp_server.py       # MCP 工具定义 / Organizer / 协议核心
 │  ├─ config.py           # 路径、文件分类、MIME、用户数据目录（严格 ~/.any-file）
 │  ├─ db.py               # SQLite schema / 迁移 / CRUD
@@ -254,6 +258,13 @@ $env:PYTHONIOENCODING='utf-8'
 - 分类切换的“按下锁定 + 连续两次确认”逻辑比较敏感，修改 `_apply_state()` 时跑一次“慢速按下→松开”“顶部标签切换”“程序化 setMode”三种场景。
 - `data/` 只是旧版迁移来源，不再是活动数据目录；不要往里面写测试数据，测试统一放在 `D:\WORKSPACE\AgentProject\.agent`，并同时设置 `ANYFILE_TESTING=1`、`ANYFILE_DATA` 隔离。
 
+### 12. 文档内容搜索
+
+- 后端任务在 `anyfile/content_search.py`，只读取当前空间 `Library.scan()` 返回的已索引文档；不跨空间。
+- 搜索期间只返回 `phase / processed / total_files / percent`，`results` 在 `status == "done"` 时才可读取，避免实时刷新结果。
+- 结果片段固定取命中行前后 5 行；`desktop_content_search.py` 负责独立窗口、进度条和完成后的结果弹窗。
+- 支持 TXT/Markdown/CSV/日志/代码和 DOCX/XLSX/PPTX；不读取 PDF（当前项目没有 PDF 解析依赖）。
+
 ## 资源目录设置
 
 - 网页里点右上角齿轮，或在桌面版菜单「文件 → 设置…」（`Ctrl+,`）。
@@ -319,6 +330,9 @@ AnyFile 提供两种给 Agent 整理分类和标签的接入方式：
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/health` | 健康检查（含 `mcp` 路径） |
+| POST | `/api/content-search` | 启动当前空间内容搜索，Body：`{"query": "...", "case_sensitive": false}` |
+| GET | `/api/content-search/<job_id>` | 查询进度；只有在 `done` 时返回 results |
+| POST | `/api/content-search/<job_id>/cancel` | 取消搜索任务 |
 | GET | `/api/spaces` | 空间列表和当前空间 |
 | POST | `/api/spaces` | 新建空空间 |
 | POST | `/api/spaces/<id>/activate` | 切换当前空间 |

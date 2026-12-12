@@ -150,6 +150,7 @@ class AnyFileWindow(QMainWindow):
         self._last_play_nonce = None
         self._last_settings_nonce = None
         self._settings_open = False
+        self._content_search_window = None
         self._pending_space_id: str | None = None
         self._pending_space_at = 0.0
         self._players: list[PlayerWindow] = []
@@ -1567,6 +1568,12 @@ class AnyFileWindow(QMainWindow):
         reset.triggered.connect(self.reset_layout)
         view_menu.addAction(reset)
 
+        tools_menu = bar.addMenu("工具")
+        content_search = QAction("文档内容搜索…", self)
+        content_search.setShortcut("Ctrl+Shift+F")
+        content_search.triggered.connect(self.open_content_search)
+        tools_menu.addAction(content_search)
+
         help_menu = bar.addMenu("帮助")
         about = QAction("关于 AnyFile", self)
         about.triggered.connect(self.show_about)
@@ -2063,6 +2070,34 @@ class AnyFileWindow(QMainWindow):
             self._notify("已添加资源目录")
         else:
             QMessageBox.warning(self, "添加失败", data.get("error", "无法添加该目录"))
+
+    def open_content_search(self) -> None:
+        window = self._content_search_window
+        if window is not None:
+            try:
+                window.show()
+                window.raise_()
+                window.activateWindow()
+                return
+            except RuntimeError:
+                self._content_search_window = None
+        from anyfile.desktop_content_search import ContentSearchWindow
+
+        window = ContentSearchWindow(self)
+        window.destroyed.connect(lambda: setattr(self, "_content_search_window", None))
+        self._content_search_window = window
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+    def locate_content_search_result(self, file_id: str) -> None:
+        self.run_js(
+            "window.anyfile && window.anyfile.selectOnly("
+            + json.dumps(str(file_id))
+            + ")"
+        )
+        self.raise_()
+        self.activateWindow()
 
     def open_settings(self) -> None:
         if self._settings_open:
