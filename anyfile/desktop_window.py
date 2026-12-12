@@ -279,9 +279,6 @@ class AnyFileWindow(QMainWindow):
         category_controls = QHBoxLayout(self.category_controls)
         category_controls.setContentsMargins(0, 0, 0, 0)
         category_controls.setSpacing(4)
-        empty_category_label = QLabel("空分类")
-        empty_category_label.setObjectName("tagToggleLabel")
-        category_controls.addWidget(empty_category_label)
         self.show_empty_categories = CapsuleSwitch()
         self.show_empty_categories.setAccessibleName("显示空分类")
         self.show_empty_categories.setToolTip("开启时显示没有文件的分类；关闭后隐藏空分类和空分组")
@@ -289,7 +286,6 @@ class AnyFileWindow(QMainWindow):
             self._settings().value("ui/showEmptyCategories", True, type=bool)
         )
         self.show_empty_categories.toggled.connect(self._toggle_show_empty_categories)
-        category_controls.addWidget(self.show_empty_categories)
         tree_layout.addWidget(self.tree)
         splitter.addWidget(self.tree_container)
 
@@ -310,10 +306,6 @@ class AnyFileWindow(QMainWindow):
         tag_controls = QHBoxLayout(self.tag_controls)
         tag_controls.setContentsMargins(0, 0, 0, 0)
         tag_controls.setSpacing(4)
-        empty_label = QLabel("空标签")
-        empty_label.setObjectName("tagToggleLabel")
-        empty_label.setToolTip("开启时显示当前分类下数量为 0 的标签")
-        tag_controls.addWidget(empty_label)
         self.show_empty_tags = CapsuleSwitch()
         self.show_empty_tags.setAccessibleName("显示空标签")
         self.show_empty_tags.setToolTip("开启时显示当前分类下数量为 0 的标签")
@@ -321,11 +313,10 @@ class AnyFileWindow(QMainWindow):
             self._settings().value("ui/showEmptyTags", True, type=bool)
         )
         self.show_empty_tags.toggled.connect(self._toggle_show_empty_tags)
-        tag_controls.addWidget(self.show_empty_tags)
         self.tag_add_button = QToolButton(self.tag_panel)
         self.tag_add_button.setObjectName("tagAdd")
         self.tag_add_button.setText("⋯")
-        self.tag_add_button.setToolTip("新建标签或标签分组")
+        self.tag_add_button.setToolTip("标签选项")
         self.tag_add_button.setCursor(Qt.PointingHandCursor)
         self.tag_add_button.clicked.connect(self._show_tag_add_menu)
         tag_controls.addWidget(self.tag_add_button)
@@ -357,7 +348,7 @@ class AnyFileWindow(QMainWindow):
         self.sidebar_menu_button = QToolButton(self)
         self.sidebar_menu_button.setObjectName("tagAdd")
         self.sidebar_menu_button.setText("⋯")
-        self.sidebar_menu_button.setToolTip("新建分类或分组")
+        self.sidebar_menu_button.setToolTip("分类选项")
         self.sidebar_menu_button.setCursor(Qt.PointingHandCursor)
         self.sidebar_menu_button.setPopupMode(QToolButton.InstantPopup)
         self.sidebar_menu = QMenu(self.sidebar_menu_button)
@@ -365,6 +356,11 @@ class AnyFileWindow(QMainWindow):
         self.sidebar_menu.addAction("新建分类", self.add_category_for_selection)
         self.sidebar_menu.addSeparator()
         self.sidebar_menu.addAction("打开资源文件夹", self.window_open_folder)
+        self.sidebar_menu.addSeparator()
+        self.category_empty_action = self.sidebar_menu.addAction("显示空分类")
+        self.category_empty_action.setCheckable(True)
+        self.category_empty_action.setChecked(self.show_empty_categories.isChecked())
+        self.category_empty_action.toggled.connect(self.show_empty_categories.setChecked)
         self.sidebar_menu_button.setMenu(self.sidebar_menu)
         self.category_controls.layout().addWidget(self.sidebar_menu_button)
 
@@ -595,6 +591,11 @@ class AnyFileWindow(QMainWindow):
 
     def _toggle_show_empty_categories(self, checked: bool) -> None:
         self._settings().setValue("ui/showEmptyCategories", bool(checked))
+        action = getattr(self, "category_empty_action", None)
+        if action is not None and action.isChecked() != bool(checked):
+            action.blockSignals(True)
+            action.setChecked(bool(checked))
+            action.blockSignals(False)
         self._apply_category_visibility()
 
     def _apply_category_visibility(self) -> None:
@@ -869,6 +870,11 @@ class AnyFileWindow(QMainWindow):
         menu = QMenu(self)
         menu.addAction("新建标签", self.add_tag_dialog)
         menu.addAction("新建标签分组", self.add_tag_group_dialog)
+        menu.addSeparator()
+        empty = menu.addAction("显示空标签")
+        empty.setCheckable(True)
+        empty.setChecked(self.show_empty_tags.isChecked())
+        empty.toggled.connect(self.show_empty_tags.setChecked)
         menu.exec(self.tag_add_button.mapToGlobal(self.tag_add_button.rect().bottomLeft()))
 
     def add_tag_group_dialog(self) -> None:
