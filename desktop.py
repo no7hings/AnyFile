@@ -983,7 +983,11 @@ class DetailPanel(QWidget):
             detail_bits.append(f'{item["width"]}×{item["height"]}')
         self.kind.setText(" · ".join(detail_bits))
 
-        meta_bits = [human_size(item.get("size", 0)), item.get("mtime_text", "")]
+        meta_bits = [human_size(item.get("size", 0))]
+        if item.get("mtime_text"):
+            meta_bits.append(f"修改 {item['mtime_text']}")
+        if item.get("ctime_text"):
+            meta_bits.append(f"创建 {item['ctime_text']}")
         if item.get("folder"):
             meta_bits.append("根目录" if item["folder"] == "." else item["folder"])
         self.meta.setText(" · ".join(b for b in meta_bits if b))

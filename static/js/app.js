@@ -1780,6 +1780,7 @@ createApp({
             kind_label: current.kind_label,
             size: current.size,
             mtime_text: current.mtime_text,
+            ctime_text: current.ctime_text,
             folder: current.folder,
             path: current.path,
             thumb: current.thumb,
