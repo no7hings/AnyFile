@@ -4647,6 +4647,7 @@ class AnyFileWindow(QMainWindow):
                         "name": tag.get("name", ""),
                         "button": button,
                         "count": 0,
+                        "section": section,
                     }
                 )
             self.tag_groups_layout.addWidget(section)
@@ -4765,11 +4766,25 @@ class AnyFileWindow(QMainWindow):
                 button.setProperty("tagHidden", hidden)
                 button.setVisible(not hidden)
                 changed = True
-        if changed and hasattr(self, "tag_sections"):
+        if hasattr(self, "tag_sections"):
             for section in self.tag_sections:
-                section.flow.invalidate()
-                section.body.updateGeometry()
-            self.tag_container.updateGeometry()
+                section_chips = [
+                    chip for chip in self.tag_chips if chip.get("section") is section
+                ]
+                # 没有标签的新分组保留为拖放目标；已有标签但全部为 0 时才隐藏。
+                visible = (
+                    show_empty
+                    or (section.group is not None and not section_chips)
+                    or any(chip.get("count", 0) > 0 for chip in section_chips)
+                )
+                if section.isVisible() != visible:
+                    section.setVisible(visible)
+                    changed = True
+                if visible:
+                    section.flow.invalidate()
+                    section.body.updateGeometry()
+            if changed:
+                self.tag_container.updateGeometry()
 
     def _clear_tag_checks(self) -> None:
         for chip in self.tag_chips:
