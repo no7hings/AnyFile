@@ -42,25 +42,28 @@
 
     <div class="toolbar-shell">
       <div class="toolbar" ref="toolbar" @scroll="onToolbarScroll">
-      <label class="search">
+      <label class="search" title="只搜索名称、文件夹和类型；正文搜索在 工具 → 文档内容搜索">
         <svg class="icon"><use href="#i-search"></use></svg>
-        <input v-model.trim="queryInput" type="search" @input="queueQuery" placeholder="搜索文件名、文件夹或类型…" spellcheck="false" aria-label="搜索文件">
+        <span class="search-scope">名称</span>
+        <input v-model.trim="queryInput" type="search" @input="queueQuery" placeholder="搜索名称或文件夹" spellcheck="false" aria-label="搜索文件名、文件夹和类型">
         <button v-if="queryInput" class="clear" type="button" title="清空" @click="clearQuery">
           <svg class="icon"><use href="#i-x"></use></svg>
         </button>
       </label>
 
+      <span class="toolbar-divider" aria-hidden="true"></span>
+
       <div class="sort-pair">
       <div class="sort" ref="sortBox">
-        <button class="sort-trigger" type="button" :aria-expanded="sortOpen" aria-label="排序方式" @click.stop="toggleSortMenu">
+        <button class="sort-trigger" type="button" :aria-expanded="sortOpen" aria-haspopup="menu" aria-controls="sortMenu" aria-label="排序方式" @click.stop="toggleSortMenu">
           <span>排序</span>
           <strong>{{ sortLabel }}</strong>
           <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"></use></svg>
         </button>
         <teleport to="body">
-          <ul class="sort-menu" v-if="sortOpen" :style="sortMenuStyle" @click.stop>
-            <li v-for="option in sortOptions" :key="option.value">
-              <button type="button" :class="{ active: sort === option.value }" @click.stop="chooseSort(option.value)">
+          <ul id="sortMenu" class="sort-menu" v-if="sortOpen" :style="sortMenuStyle" role="menu" @click.stop @keydown="onSortMenuKeydown">
+            <li v-for="option in sortOptions" :key="option.value" role="none">
+              <button type="button" role="menuitem" tabindex="-1" :class="{ active: sort === option.value }" @click.stop="chooseSort(option.value)">
                 {{ option.label }}
               </button>
             </li>
@@ -69,7 +72,7 @@
       </div>
 
       <div class="sort group" ref="groupBox">
-        <button class="sort-trigger" type="button" :aria-expanded="groupOpen"
+        <button class="sort-trigger" type="button" :aria-expanded="groupOpen" aria-haspopup="menu" aria-controls="groupMenu"
           :title="'分组：' + groupLabel" aria-label="分组方式"
           @click.stop="toggleGroupMenu">
           <span>分组</span>
@@ -77,9 +80,9 @@
           <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"></use></svg>
         </button>
         <teleport to="body">
-          <ul class="sort-menu group-menu" v-if="groupOpen" :style="groupMenuStyle" @click.stop>
-            <li v-for="option in groupOptions" :key="option.value">
-              <button type="button" :class="{ active: groupBy === option.value }" @click.stop="chooseGroup(option.value)">
+          <ul id="groupMenu" class="sort-menu group-menu" v-if="groupOpen" :style="groupMenuStyle" role="menu" @click.stop @keydown="onGroupMenuKeydown">
+            <li v-for="option in groupOptions" :key="option.value" role="none">
+              <button type="button" role="menuitem" tabindex="-1" :class="{ active: groupBy === option.value }" @click.stop="chooseGroup(option.value)">
                 {{ option.label }}
               </button>
             </li>
@@ -89,19 +92,7 @@
 
       </div>
 
-      <div class="zoom" v-if="viewMode === 'grid'" title="缩放缩略图：Ctrl + 鼠标滚轮，或拖动滑块">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
-        <input
-          type="range"
-          min="180"
-          max="560"
-          step="10"
-          v-model.number="density"
-          aria-label="缩略图大小"
-          :title="`当前缩略图宽度：${density}px`"
-        >
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/></svg>
-      </div>
+      <span class="toolbar-divider" aria-hidden="true"></span>
 
       <div class="view-switch" role="group" aria-label="视图模式">
         <button
@@ -126,13 +117,28 @@
         </button>
       </div>
 
-      <button class="icon-btn" :class="{ active: muted }" type="button" :title="muted ? '取消全局静音' : '全局静音'" :aria-pressed="muted" @click="toggleMute">
+      <button class="icon-btn mute-btn" :class="{ active: muted }" type="button" :title="muted ? '取消全局静音' : '全局静音'" :aria-label="muted ? '取消全局静音' : '全局静音'" :aria-pressed="muted" @click="toggleMute">
         <svg class="icon"><use :href="muted ? '#i-volume-off' : '#i-volume'"></use></svg>
       </button>
 
       <button class="icon-btn settings-btn" type="button" title="资源目录设置" @click="openSettings">
         <svg class="icon"><use href="#i-settings"></use></svg>
       </button>
+
+      <div class="zoom" v-if="viewMode === 'grid'" title="缩放缩略图：Ctrl + 鼠标滚轮，或拖动滑块">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+        <input
+          type="range"
+          min="180"
+          max="560"
+          step="10"
+          v-model.number="density"
+          aria-label="缩略图大小"
+          :title="`当前缩略图宽度：${density}px`"
+        >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/></svg>
+      </div>
+
 
       </div>
 
@@ -147,14 +153,26 @@
     </div>
 
     <div class="topbar-actions">
-      <button class="icon-btn refresh-btn" type="button" title="刷新" aria-label="刷新" :disabled="loading" @click="load(true)">
-        <svg class="icon" :class="{ spinning: loading }"><use href="#i-refresh"></use></svg>
-      </button>
     <div class="top-more" ref="moreBox">
-      <button class="icon-btn" :class="{ active: moreOpen }" type="button" title="更多选项" :aria-expanded="moreOpen" @click.stop="moreOpen = !moreOpen">
+      <button ref="moreButton" class="icon-btn" :class="{ active: moreOpen }" type="button" title="更多选项"
+        aria-label="更多选项" aria-haspopup="dialog" aria-controls="topMoreMenu"
+        :aria-expanded="moreOpen" @click.stop="toggleMoreMenu">
         <svg class="icon"><use href="#i-more-vertical"></use></svg>
       </button>
-      <div class="top-more-menu" v-if="moreOpen" @click.stop>
+      <div id="topMoreMenu" ref="moreMenu" class="top-more-menu" v-if="moreOpen" role="dialog" aria-label="更多选项" @click.stop @keydown.escape.stop="closeMoreMenu(true)">
+        <button class="more-action" type="button" :disabled="loading" @click="refreshFromMore">刷新文件列表</button>
+        <div class="more-divider"></div>
+        <div class="more-label">视图与设置</div>
+        <button class="more-action" type="button" @click="toggleViewFromMore">
+          {{ viewMode === "grid" ? "切换为列表视图" : "切换为网格视图" }}
+        </button>
+        <label class="more-toggle">
+          <span>全局静音</span>
+          <input type="checkbox" :checked="muted" @change="toggleMute">
+          <span class="switch-track"></span>
+        </label>
+        <button class="more-action" type="button" @click="openSettingsFromMore">资源目录设置</button>
+        <div class="more-divider"></div>
         <label class="more-toggle">
           <span>记住上次播放</span>
           <input type="checkbox" v-model="rememberPlayback" @change="scheduleSaveUiState">
@@ -170,32 +188,12 @@
           <input type="checkbox" v-model="doubleClickDefault" @change="scheduleSaveUiState">
           <span class="switch-track"></span>
         </label>
+        <div class="more-divider"></div>
+        <button class="more-action" type="button" @click="startTour">使用引导</button>
       </div>
     </div>
     </div>
   </header>
-
-  <div class="browse-head">
-  <nav class="modes">
-    <button
-      v-for="view in quickViewTabs"
-      :key="view.mode"
-      type="button"
-      class="mode"
-      :class="{ active: mode === view.mode, empty: view.count === 0 }"
-      @click="mode = view.mode"
-    >
-      <span>{{ view.label }}</span>
-      <span class="mode-count">{{ view.count }}</span>
-    </button>
-    <span class="modes-spacer"></span>
-    <button class="path-chip" type="button" :title="roots.map((root) => root.path).join('\n')" @click="openSettings">
-      <svg class="icon"><use href="#i-folder"></use></svg>
-      <span>{{ visibleRoots.length ? visibleRoots.length + ' 个资源目录' : (roots.length ? '资源目录已隐藏' : '添加资源目录') }}</span>
-    </button>
-  </nav>
-
-  </div>
 
   <main class="content">
     <div class="load-track" v-if="loading" aria-hidden="true"><span></span></div>
@@ -435,17 +433,21 @@
         class="page-select-trigger"
         type="button"
         :aria-expanded="pageMenuOpen"
+        aria-haspopup="menu"
+        aria-controls="pageSizeMenu"
         aria-label="每页文件数量"
-        @click.stop="pageMenuOpen = !pageMenuOpen"
+        @click.stop="togglePageMenu"
       >
         <span>每页</span>
         <strong>{{ pageSizeLabel }}</strong>
         <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"></use></svg>
       </button>
-      <ul class="page-select-menu" v-if="pageMenuOpen">
-        <li v-for="option in pageSizeOptions" :key="option">
+      <ul id="pageSizeMenu" class="page-select-menu" v-if="pageMenuOpen" role="menu" @keydown="onPageMenuKeydown">
+        <li v-for="option in pageSizeOptions" :key="option" role="none">
           <button
             type="button"
+            role="menuitem"
+            tabindex="-1"
             :class="{ active: pageSize === option }"
             @click.stop="setPageSize(option)"
           >{{ pageLabel(option) }}</button>
@@ -647,6 +649,23 @@
   <transition name="toast">
     <div class="toast" v-if="toast">{{ toast }}</div>
   </transition>
+
+  <div class="tour-layer" v-if="tourOpen">
+    <div class="tour-spot" :style="tourSpotStyle" aria-hidden="true"></div>
+    <div class="tour-card" v-if="tourStep" ref="tourCard" :class="{ 'tour-card-pending': !tourReady }" :style="tourCardStyle" role="dialog" aria-labelledby="tourTitle" tabindex="-1">
+      <div class="tour-kicker">使用引导 · {{ tourIndex + 1 }} / {{ tourSteps.length }}</div>
+      <h2 id="tourTitle">{{ tourStep.title }}</h2>
+      <p>{{ tourStep.text }}</p>
+      <div class="tour-actions">
+        <button class="tour-skip" type="button" @click="closeTour">跳过</button>
+        <span class="tour-spacer"></span>
+        <button class="tour-prev btn ghost" type="button" :disabled="tourIndex <= 0" @click="prevTourStep">上一步</button>
+        <button class="tour-next btn primary" type="button" @click="nextTourStep">
+          {{ tourIndex >= tourSteps.length - 1 ? '完成' : '下一步' }}
+        </button>
+      </div>
+    </div>
+  </div>
 
   <noscript><p class="noscript">AnyFile 需要启用 JavaScript 才能显示文件库。</p></noscript>
 </div>

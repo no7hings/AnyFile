@@ -302,7 +302,7 @@ class DockTitleBar(QWidget):
         super().__init__()
         self.setObjectName("dockTitleBar")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setFixedHeight(28)
+        self.setFixedHeight(30)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(18, 2, 10, 2)
         layout.setSpacing(4)
@@ -321,7 +321,7 @@ class DockTitleBar(QWidget):
 
         close_button = QToolButton(self)
         close_button.setObjectName("dockTitleButton")
-        close_button.setText("×")
+        close_button.setText("✕")
         close_button.setToolTip("关闭面板")
         close_button.setCursor(Qt.PointingHandCursor)
         close_button.clicked.connect(dock.close)
@@ -467,7 +467,7 @@ class DetailPanel(QWidget):
 
         self.menu_button = QToolButton(self)
         self.menu_button.setObjectName("detailMenu")
-        self.menu_button.setText("⋯")
+        self.menu_button.setText("•••")
         self.menu_button.setToolTip("更多操作")
         self.menu_button.setCursor(Qt.PointingHandCursor)
         self.menu_button.setPopupMode(QToolButton.InstantPopup)

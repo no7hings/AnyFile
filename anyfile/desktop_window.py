@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import platform
+import sys
 import threading
 import time
 import urllib.error
@@ -96,7 +96,6 @@ try:
 except ImportError:  # pragma: no cover
     MULTIMEDIA_AVAILABLE = False
 
-from anyfile import __version__
 from anyfile.config import data_dir
 from anyfile.desktop_player import (
     CirclePlayButton,
@@ -141,6 +140,116 @@ KIND_TABS = [
 ]
 
 
+class MenuStrip(QWidget):
+    """应用内菜单栏，避免 Windows 原生菜单栏不跟随浅色主题。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("menuStrip")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setFixedHeight(32)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(6, 0, 8, 0)
+        layout.setSpacing(1)
+        layout.addStretch(1)
+        self._layout = layout
+        self._menus: list[QMenu] = []
+        self._buttons: list[QToolButton] = []
+        self._active_button: QToolButton | None = None
+        self._switching = False
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
+
+    def addMenu(self, title: str) -> QMenu:  # noqa: N802
+        button = QToolButton(self)
+        button.setObjectName("menuButton")
+        button.setText(title)
+        button.setCursor(Qt.PointingHandCursor)
+        button.setPopupMode(QToolButton.InstantPopup)
+        button.setFixedHeight(28)
+        menu = QMenu(button)
+        button.setMenu(menu)
+        menu.aboutToShow.connect(lambda b=button: self._menu_shown(b))
+        menu.aboutToHide.connect(lambda b=button: self._menu_hidden(b))
+        self._layout.insertWidget(self._layout.count() - 1, button)
+        self._buttons.append(button)
+        self._menus.append(menu)
+        return menu
+
+    def _menu_shown(self, button: QToolButton) -> None:
+        self._active_button = button
+        self._set_open(button, True)
+
+    def _menu_hidden(self, button: QToolButton) -> None:
+        if self._active_button is button:
+            self._active_button = None
+        self._set_open(button, False)
+
+    def _switch_to(self, button: QToolButton) -> None:
+        if self._switching or button is self._active_button:
+            return
+        current = self._active_button
+        if current is None:
+            return
+        self._switching = True
+        current.menu().close()
+        QTimer.singleShot(0, lambda: self._show_switched(button))
+
+    def _show_switched(self, button: QToolButton) -> None:
+        self._switching = False
+        if self._active_button is None:
+            button.showMenu()
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.MouseMove and self._active_button is not None:
+            global_position = (
+                event.globalPosition().toPoint()
+                if hasattr(event, "globalPosition")
+                else QCursor.pos()
+            )
+            point = self.mapFromGlobal(global_position)
+            if self.rect().contains(point):
+                child = self.childAt(point)
+                while child is not None and not isinstance(child, QToolButton):
+                    child = child.parentWidget()
+                if child in self._buttons and child is not self._active_button:
+                    self._switch_to(child)
+        return super().eventFilter(watched, event)
+
+    @staticmethod
+    def menu_style(theme: str) -> str:
+        dark = theme == "dark"
+        background = "#262626" if dark else "#ffffff"
+        text = "#d2d2d6" if dark else "#4d4d56"
+        border = "#3a3a3a" if dark else "#d9d9e2"
+        selected = "rgba(184,169,221,0.14)" if dark else "#e6e0f4"
+        selected_text = "#ffffff" if dark else "#26262c"
+        return (
+            f"QMenu {{ background-color: {background} !important; color: {text} !important;"
+            f" border: 1px solid {border}; padding: 5px; }}"
+            "QMenu::item { padding: 6px 22px 6px 12px; border-radius: 3px;"
+            f" background: transparent; color: {text}; }}"
+            f"QMenu::item:selected {{ background: {selected}; color: {selected_text}; }}"
+            f"QMenu::item:disabled {{ color: {text}; }}"
+            f"QMenu::separator {{ height: 1px; background: {border}; margin: 5px 8px; }}"
+        )
+
+    def apply_theme(self, theme: str) -> None:
+        style = self.menu_style(theme)
+        for menu in self._menus:
+            menu.setStyleSheet(style)
+
+    @staticmethod
+    def _set_open(button: QToolButton, opened: bool) -> None:
+        button.setProperty("menuOpen", opened)
+        button.style().unpolish(button)
+        button.style().polish(button)
+
+    def set_corner_widget(self, widget: QWidget) -> None:
+        self._layout.addWidget(widget)
+
+
 class AnyFileWindow(QMainWindow):
     def __init__(self, base_url: str, root: Path):
         super().__init__()
@@ -174,12 +283,15 @@ class AnyFileWindow(QMainWindow):
         else:
             self._remember_playback = bool(remember_value)
 
-        self.setWindowTitle(
-            f"{APP_NAME}-{__version__}-Py-{platform.python_version()}-{self.base_url}"
-        )
+        self.setWindowTitle("AnyFile")
         self.setWindowIcon(build_icon())
         self.resize(1420, 900)
         self.setMinimumSize(980, 620)
+        self.menu_strip = MenuStrip(self)
+        self.setMenuWidget(self.menu_strip)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
 
         self.view = QWebEngineView(self)
         self.view.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -346,8 +458,8 @@ class AnyFileWindow(QMainWindow):
         layout.addWidget(splitter, 1)
 
         self.sidebar_menu_button = QToolButton(self)
-        self.sidebar_menu_button.setObjectName("tagAdd")
-        self.sidebar_menu_button.setText("⋯")
+        self.sidebar_menu_button.setObjectName("dockMore")
+        self.sidebar_menu_button.setText("•••")
         self.sidebar_menu_button.setToolTip("分类选项")
         self.sidebar_menu_button.setCursor(Qt.PointingHandCursor)
         self.sidebar_menu_button.setPopupMode(QToolButton.InstantPopup)
@@ -393,8 +505,7 @@ class AnyFileWindow(QMainWindow):
         self.addDockWidget(Qt.LeftDockWidgetArea, self.sidebar_dock)
 
     def _attach_space_switcher(self) -> None:
-        self.space_button.setParent(self.menuBar())
-        self.menuBar().setCornerWidget(self.space_button, Qt.TopRightCorner)
+        self.menu_strip.set_corner_widget(self.space_button)
 
     def _set_space_name(self, name: str) -> None:
         name = str(name or "默认空间")
@@ -403,10 +514,10 @@ class AnyFileWindow(QMainWindow):
         self.space_button.setMaximumWidth(16777215)
         self.space_button.setText(f"{name}  ▾")
         self.space_button.setToolTip(f"当前空间：{name}；点击切换")
+        self.setWindowTitle(name)
         self.space_button.setFixedWidth(max(96, self.space_button.sizeHint().width() + 4))
         self.space_button.updateGeometry()
-        if hasattr(self, "menuBar"):
-            self.menuBar().updateGeometry()
+        self.menu_strip.updateGeometry()
 
     def _fetch_spaces(self) -> dict:
         try:
@@ -714,10 +825,6 @@ class AnyFileWindow(QMainWindow):
             is_group = item.data(0, Qt.UserRole + 4) == "group"
             node_id = item.data(0, Qt.UserRole + 5)
             if not is_group and key and key != "group":
-                views = self._fetch_quick_views()
-                label = "从快速查看移除" if key in views else "添加到快速查看"
-                menu.addAction(label, lambda: self._toggle_quick_view(key))
-                menu.addSeparator()
                 if item.parent() is self.basic_group:
                     menu.addAction("重命名", lambda: self.rename_basic_category(item))
                     menu.exec(self.tree.viewport().mapToGlobal(position))
@@ -736,41 +843,6 @@ class AnyFileWindow(QMainWindow):
                 menu.addSeparator()
                 menu.addAction("删除分类", lambda: self.delete_category_node(item))
         menu.exec(self.tree.viewport().mapToGlobal(position))
-
-    def _fetch_quick_views(self) -> list[str]:
-        try:
-            with urllib.request.urlopen(f"{self.base_url}/api/quick-views", timeout=5) as response:
-                data = json.loads(response.read().decode("utf-8"))
-            return data.get("views") or []
-        except Exception:  # noqa: BLE001
-            return []
-
-    def _toggle_quick_view(self, mode: str) -> None:
-        views = self._fetch_quick_views()
-        if mode in views and len(views) <= 1:
-            QMessageBox.information(self, "快速查看", "至少需要保留一个快速查看分类。")
-            return
-        try:
-            if mode in views:
-                request = urllib.request.Request(
-                    f"{self.base_url}/api/quick-views/remove",
-                    data=json.dumps({"mode": mode}).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-            else:
-                request = urllib.request.Request(
-                    f"{self.base_url}/api/quick-views",
-                    data=json.dumps({"mode": mode}).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-            urllib.request.urlopen(request, timeout=6).read()
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "操作失败", str(exc))
-            return
-        self.run_js("window.anyfile && window.anyfile.reloadQuickViews()")
-        self._notify("已更新快速查看")
 
     def _fetch_tags(self) -> list[dict]:
         try:
@@ -1550,7 +1622,7 @@ class AnyFileWindow(QMainWindow):
     # ---------------------------------------------------------------- 菜单
 
     def _build_menus(self) -> None:
-        bar = self.menuBar()
+        bar = self.menu_strip
 
         file_menu = bar.addMenu("文件")
         refresh = QAction("刷新文件列表", self)
@@ -1558,10 +1630,6 @@ class AnyFileWindow(QMainWindow):
         refresh.triggered.connect(lambda: self.run_js("window.anyfile && window.anyfile.refresh()"))
         file_menu.addAction(refresh)
 
-        settings = QAction("设置…", self)
-        settings.setShortcut("Ctrl+,")
-        settings.triggered.connect(self.open_settings)
-        file_menu.addAction(settings)
         file_menu.addSeparator()
 
         quit_action = QAction("退出", self)
@@ -1578,6 +1646,17 @@ class AnyFileWindow(QMainWindow):
         view_menu.addAction(reset)
 
         preferences_menu = bar.addMenu("偏好")
+        settings = QAction("设置…", self)
+        settings.setShortcut("Ctrl+,")
+        settings.triggered.connect(self.open_settings)
+        preferences_menu.addAction(settings)
+        preferences_menu.addSeparator()
+        self.theme_action = QAction("深色（默认开）", self)
+        self.theme_action.setCheckable(True)
+        self.theme_action.setChecked(self.theme == "dark")
+        self.theme_action.setStatusTip("勾选为深色主题，取消勾选切换为浅色主题；默认开启")
+        self.theme_action.toggled.connect(self._on_theme_action)
+        preferences_menu.addAction(self.theme_action)
         self.mute_action = QAction("全局静音", self)
         self.mute_action.setCheckable(True)
         self.mute_action.setShortcut("Ctrl+M")
@@ -1591,9 +1670,43 @@ class AnyFileWindow(QMainWindow):
         tools_menu.addAction(content_search)
 
         help_menu = bar.addMenu("帮助")
+        guide = QAction("使用引导…", self)
+        guide.setShortcut("F1")
+        guide.triggered.connect(
+            lambda: self.run_js("window.anyfile && window.anyfile.startTour()")
+        )
+        help_menu.addAction(guide)
+        help_menu.addSeparator()
         about = QAction("关于 AnyFile", self)
         about.triggered.connect(self.show_about)
         help_menu.addAction(about)
+        self.menu_strip.apply_theme(self.theme)
+        self.space_menu.setStyleSheet(self.menu_strip.menu_style(self.theme))
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if isinstance(watched, QMenu) and event.type() == QEvent.Show:
+            watched.setStyleSheet(self.menu_strip.menu_style(self.theme))
+        return super().eventFilter(watched, event)
+
+    def _sync_window_chrome(self) -> None:
+        """让 Windows 原生标题栏跟随应用明暗主题。"""
+        if sys.platform != "win32":
+            return
+        try:
+            hwnd = int(self.winId())
+            value = ctypes.c_int(1 if self.theme == "dark" else 0)
+            for attribute in (20, 19):
+                result = ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, attribute, ctypes.byref(value), ctypes.sizeof(value)
+                )
+                if result == 0:
+                    break
+        except Exception:  # noqa: BLE001
+            pass
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._sync_window_chrome()
 
     def _build_statusbar(self) -> None:
         self.status_root = QLabel(str(self.root))
@@ -1984,11 +2097,28 @@ class AnyFileWindow(QMainWindow):
         except Exception:  # noqa: BLE001
             pass
 
+    def _on_theme_action(self, checked: bool) -> None:
+        theme = "dark" if checked else "light"
+        if theme == self.theme:
+            return
+        settings = self._settings()
+        settings.setValue("ui/theme", theme)
+        settings.sync()
+        self.apply_theme(theme)
+        self._notify(f"已切换为{'深色' if theme == 'dark' else '浅色'}主题")
+
     def apply_theme(self, theme: str) -> None:
         self.theme = "light" if theme == "light" else "dark"
+        if hasattr(self, "theme_action"):
+            self.theme_action.blockSignals(True)
+            self.theme_action.setChecked(self.theme == "dark")
+            self.theme_action.blockSignals(False)
         app = QApplication.instance()
         if app is not None:
             apply_theme_to_app(app, self.theme)
+            self.menu_strip.apply_theme(self.theme)
+            self.space_menu.setStyleSheet(self.menu_strip.menu_style(self.theme))
+            self._sync_window_chrome()
         for player in list(self._players):
             player.apply_theme(self.theme)
         self.view.page().setBackgroundColor(

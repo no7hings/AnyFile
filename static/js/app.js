@@ -23,6 +23,17 @@ const KIND_COLORS = {
   other: "#a79bbd",
 };
 
+/* 浅色主题不能复用深色主题的浅色点缀，必须保证文字至少 4.5:1。 */
+const KIND_COLORS_LIGHT = {
+  video: "#5f4a8c",
+  image: "#9c3f6e",
+  audio: "#0f6a5c",
+  document: "#8a5500",
+  archive: "#2f5fa8",
+  code: "#2f6b3a",
+  other: "#5b536e",
+};
+
 /* ---------------------------------------------------------------- 工具函数 */
 
 function kindBucket(kind) {
@@ -106,6 +117,12 @@ createApp({
         { value: "time", label: "修改时间" },
       ],
       moreOpen: false,
+      tourOpen: false,
+      tourReady: false,
+      tourIndex: 0,
+      tourStep: null,
+      tourSpotStyle: { display: "none" },
+      tourCardStyle: { left: "0px", top: "0px" },
       doubleClickDefault: false,
       rememberPlayback: true,
       rememberView: true,
@@ -118,6 +135,7 @@ createApp({
         { value: "duration", label: "时长" },
       ],
       mode: "all",
+      theme: "dark",
       viewMode: "grid",
       density: 320,
       page: 1,
@@ -166,29 +184,6 @@ createApp({
   },
 
   computed: {
-    quickViewTabs() {
-      const tabs = this.quickViews.map((mode) => ({
-        mode,
-        label: this.modeLabel(mode) || mode,
-        count: this.counts[mode] || 0,
-      }));
-      // 从左侧分类树/标签进入、但不在快速查看里的分类，也临时显示为激活项
-      const hiddenBasic = this.basicCategories.some(
-        (category) => category.key === this.mode && category.hidden
-      );
-      if (this.mode !== "all" && !hiddenBasic && !tabs.some((tab) => tab.mode === this.mode)) {
-        const label = this.modeLabel(this.mode);
-        if (label) {
-          tabs.push({
-            mode: this.mode,
-            label,
-            count: this.counts[this.mode] || 0,
-          });
-        }
-      }
-      return tabs;
-    },
-
     sortLabel() {
       return (this.sortOptions.find((option) => option.value === this.sort) || this.sortOptions[0]).label;
     },
@@ -372,6 +367,67 @@ createApp({
       if (!this.current) return -1;
       return this.pagedVisible.findIndex((item) => item.id === this.current.id);
     },
+
+    tourSteps() {
+      const steps = [
+        {
+          selector: ".search",
+          title: "搜索文件",
+          text: "搜索文件名、文件夹或类型，支持中文拼音。输入关键词后会立即筛选当前资源视图。",
+        },
+        {
+          selector: ".sort-pair",
+          title: "排序与分组",
+          text: "排序决定文件顺序；分组可以按名称 A-Z 或修改时间分段显示。两个下拉菜单都支持展开选择。",
+        },
+        {
+          selector: ".view-switch",
+          title: "切换视图",
+          text: "在网格视图和列表视图之间切换。网格适合看缩略图，列表适合快速浏览名称、大小和修改时间。",
+        },
+        ...(this.viewMode === "grid"
+          ? [{
+              selector: ".zoom",
+              title: "调整缩略图大小",
+              text: "拖动滑块或按住 Ctrl 滚动鼠标滚轮，可以调整网格中缩略图的密度。",
+            }]
+          : []),
+        {
+          selector: 'button[title*="静音"]',
+          title: "全局静音",
+          text: "同时静音所有正在播放的视频和音频，不会改变每个媒体自己的音量设置。",
+        },
+        {
+          selector: ".settings-btn",
+          title: "资源目录与设置",
+          text: "管理资源目录、空间、分类、默认程序和主题。桌面上会打开同一个原生设置窗口。",
+        },
+        {
+          selector: ".top-more",
+          title: "更多选项",
+          text: "刷新文件索引、设置记住播放进度和视图页面、切换双击打开方式，或重新打开使用引导。",
+        },
+        ...(this.visible.length
+          ? [{
+              selector: ".grid .card, .file-list .list-row",
+              title: "文件卡片",
+              text: "单击选中并在详情面板查看信息，双击打开预览；右键可以打开文件、打开文件夹、复制路径或添加分类标签。",
+            }]
+          : []),
+        {
+          selector: ".pager",
+          title: "分页与页大小",
+          text: "切换页码或每页显示数量。设置会保存在界面状态中，下次打开继续使用。",
+        },
+      ];
+      if (!this.tourOpen) return steps;
+      return steps.filter((step) => {
+        const element = document.querySelector(step.selector);
+        if (!element) return false;
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      });
+    },
   },
 
   watch: {
@@ -452,6 +508,7 @@ createApp({
     if (this._scrollArea) {
       this._scrollArea.addEventListener("scroll", this.scheduleSaveUiState, { passive: true });
     }
+    document.addEventListener("pointerdown", this.onDocumentPointerDown, true);
     document.addEventListener("click", this.onDocumentClick);
     window.addEventListener("resize", this.updateToolbarOverflow);
     this.$nextTick(() => {
@@ -486,6 +543,7 @@ createApp({
       close: () => this.close(),
       setMuted: (value) => this.setMuted(value),
       setTheme: (theme) => this.setTheme(theme),
+      startTour: () => this.startTour(),
       selectOnly: (id) => {
         const item = this.items.find((entry) => entry.id === id);
         if (item) this.select(item);
@@ -493,6 +551,7 @@ createApp({
       toggleTag: (id, checked) => this.toggleTag(id, checked),
       setNote: (id, note) => this.setNote(id, note),
       reloadSpace: async (spaceId = "", spaceName = "") => {
+        this.closeTour();
         if (this.current) this.close();
         if (spaceId) this.activeSpaceId = String(spaceId);
         if (spaceName) this.activeSpaceName = String(spaceName);
@@ -580,6 +639,7 @@ createApp({
   },
 
   beforeUnmount() {
+    this.closeTour();
     window.removeEventListener("keydown", this.onKeydown);
     window.removeEventListener("wheel", this.onWheel);
     window.removeEventListener("pagehide", this.flushUiState);
@@ -592,6 +652,7 @@ createApp({
       this._scrollArea.removeEventListener("scroll", this.scheduleSaveUiState);
       this._scrollArea = null;
     }
+    document.removeEventListener("pointerdown", this.onDocumentPointerDown, true);
     document.removeEventListener("click", this.onDocumentClick);
     clearTimeout(this.uiTimer);
     clearTimeout(this._queryTimer);
@@ -1747,7 +1808,7 @@ createApp({
     setPageSize(size) {
       this.pageSize = size;
       this.page = 1;
-      this.pageMenuOpen = false;
+      this.closePageMenu(true);
     },
 
     matchesCategory(item) {
@@ -1830,12 +1891,89 @@ createApp({
 
     toggleSortMenu() {
       if (this.sortOpen) {
-        this.sortOpen = false;
+        this.closeSortMenu(true);
         return;
       }
       this.positionSortMenu();
       this.groupOpen = false;
       this.sortOpen = true;
+      this.$nextTick(() => this.focusMenuItems("sortMenu"));
+    },
+
+    closeSortMenu(restoreFocus = false) {
+      this.sortOpen = false;
+      if (restoreFocus) {
+        this.$refs.sortBox?.querySelector(".sort-trigger")?.focus();
+      }
+    },
+
+    closeGroupMenu(restoreFocus = false) {
+      this.groupOpen = false;
+      if (restoreFocus) {
+        this.$refs.groupBox?.querySelector(".sort-trigger")?.focus();
+      }
+    },
+
+    focusMenuItems(menuId) {
+      const first = document.querySelector(`#${menuId} button`);
+      first?.focus();
+    },
+
+    navigateMenu(event, kind) {
+      const menu = event.currentTarget;
+      const buttons = [...menu.querySelectorAll("button")];
+      if (!buttons.length) return;
+      const index = buttons.indexOf(document.activeElement);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (kind === "sort") this.closeSortMenu(true);
+        else if (kind === "group") this.closeGroupMenu(true);
+        else this.closePageMenu(true);
+        return;
+      }
+      if (event.key === "Tab") {
+        if (kind === "sort") this.closeSortMenu(false);
+        else if (kind === "group") this.closeGroupMenu(false);
+        else this.closePageMenu(false);
+        return;
+      }
+      let next = -1;
+      if (event.key === "ArrowDown") next = index < 0 ? 0 : (index + 1) % buttons.length;
+      else if (event.key === "ArrowUp") next = index < 0 ? buttons.length - 1 : (index - 1 + buttons.length) % buttons.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = buttons.length - 1;
+      if (next < 0) return;
+      event.preventDefault();
+      buttons[next].focus();
+    },
+
+    onSortMenuKeydown(event) {
+      this.navigateMenu(event, "sort");
+    },
+
+    onGroupMenuKeydown(event) {
+      this.navigateMenu(event, "group");
+    },
+
+    togglePageMenu() {
+      if (this.pageMenuOpen) {
+        this.closePageMenu(true);
+        return;
+      }
+      this.pageMenuOpen = true;
+      this.$nextTick(() => this.focusMenuItems("pageSizeMenu"));
+    },
+
+    closePageMenu(restoreFocus = false) {
+      this.pageMenuOpen = false;
+      if (restoreFocus) {
+        this.$refs.pageBox?.querySelector(".page-select-trigger")?.focus();
+      }
+    },
+
+    onPageMenuKeydown(event) {
+      this.navigateMenu(event, "page");
     },
 
     positionSortMenu() {
@@ -1850,12 +1988,13 @@ createApp({
 
     toggleGroupMenu() {
       if (this.groupOpen) {
-        this.groupOpen = false;
+        this.closeGroupMenu(true);
         return;
       }
       this.positionGroupMenu();
       this.sortOpen = false;
       this.groupOpen = true;
+      this.$nextTick(() => this.focusMenuItems("groupMenu"));
     },
 
     positionGroupMenu() {
@@ -1870,13 +2009,13 @@ createApp({
 
     chooseSort(value) {
       this.sort = value;
-      this.sortOpen = false;
+      this.closeSortMenu(true);
     },
 
     chooseGroup(value) {
       if (!["none", "name", "time"].includes(value)) return;
       this.groupBy = value;
-      this.groupOpen = false;
+      this.closeGroupMenu(true);
       this.page = 1;
       this.scheduleSaveUiState();
     },
@@ -1893,8 +2032,8 @@ createApp({
     },
 
     onToolbarScroll() {
-      this.sortOpen = false;
-      this.groupOpen = false;
+      this.closeSortMenu(false);
+      this.closeGroupMenu(false);
       this.updateToolbarArrows();
     },
 
@@ -1938,7 +2077,52 @@ createApp({
       };
     },
 
+    onDocumentPointerDown(event) {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      if (
+        this.sortOpen &&
+        !this.$refs.sortBox?.contains(target) &&
+        !target.closest("#sortMenu")
+      ) {
+        this.closeSortMenu(false);
+      }
+      if (
+        this.groupOpen &&
+        !this.$refs.groupBox?.contains(target) &&
+        !target.closest("#groupMenu")
+      ) {
+        this.closeGroupMenu(false);
+      }
+      if (
+        this.pageMenuOpen &&
+        !this.$refs.pageBox?.contains(target) &&
+        !target.closest("#pageSizeMenu")
+      ) {
+        this.closePageMenu(false);
+      }
+      if (
+        this.moreOpen &&
+        !this.$refs.moreBox?.contains(target) &&
+        !target.closest("#topMoreMenu")
+      ) {
+        this.closeMoreMenu(false);
+      }
+    },
+
     onDocumentClick(event) {
+      if (this.tourOpen && Date.now() - (this._tourOpenedAt || 0) > 150) {
+        const card = this.$refs.tourCard;
+        const target = this.tourStep
+          ? document.querySelector(this.tourStep.selector)
+          : null;
+        if (
+          !card?.contains(event.target) &&
+          !target?.contains(event.target)
+        ) {
+          this.closeTour();
+        }
+      }
       if (this.sortOpen && !this.$refs.sortBox?.contains(event.target)) {
         this.sortOpen = false;
       }
@@ -1946,14 +2130,236 @@ createApp({
         this.groupOpen = false;
       }
       if (this.pageMenuOpen && !this.$refs.pageBox?.contains(event.target)) {
-        this.pageMenuOpen = false;
+        this.closePageMenu(false);
       }
       if (this.moreOpen && !this.$refs.moreBox?.contains(event.target)) {
-        this.moreOpen = false;
+        this.closeMoreMenu(false);
       }
     },
 
+    toggleMoreMenu() {
+      if (this.moreOpen) {
+        this.closeMoreMenu(true);
+        return;
+      }
+      this.moreOpen = true;
+      this.$nextTick(() => {
+        const first = this.$refs.moreMenu?.querySelector("button:not(:disabled)");
+        first?.focus();
+      });
+    },
+
+    closeMoreMenu(restoreFocus = false) {
+      this.moreOpen = false;
+      if (restoreFocus) {
+        this.$refs.moreButton?.focus();
+      }
+    },
+
+    refreshFromMore() {
+      if (this.loading) return;
+      this.closeMoreMenu(false);
+      this.load(true);
+    },
+
+    toggleViewFromMore() {
+      this.closeMoreMenu(false);
+      this.setViewMode(this.viewMode === "grid" ? "list" : "grid");
+    },
+
+    openSettingsFromMore() {
+      this.closeMoreMenu(false);
+      this.openSettings();
+    },
+
+    startTour() {
+      this.closeTour();
+      this._tourPreviousFocus = document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+      this._tourFocusPending = true;
+      this.moreOpen = false;
+      this.sortOpen = false;
+      this.groupOpen = false;
+      this.settingsOpen = false;
+      if (this.current) this.close();
+      this.tourOpen = true;
+      this._tourOpenedAt = Date.now();
+      this.tourIndex = 0;
+      this.tourStep = null;
+      this.tourReady = false;
+      this.tourSpotStyle = { display: "none" };
+      this.bindTourListeners();
+      this.$nextTick(this.focusTourStep);
+    },
+
+    closeTour() {
+      const wasOpen = this.tourOpen;
+      if (this._tourTimer) {
+        clearTimeout(this._tourTimer);
+        this._tourTimer = null;
+      }
+      if (this._tourFrame) {
+        cancelAnimationFrame(this._tourFrame);
+        this._tourFrame = null;
+      }
+      if (this._tourResizeHandler) {
+        window.removeEventListener("resize", this._tourResizeHandler);
+      }
+      this._tourResizeHandler = null;
+      if (this._tourScrollArea && this._tourScrollHandler) {
+        this._tourScrollArea.removeEventListener("scroll", this._tourScrollHandler);
+      }
+      this._tourScrollArea = null;
+      this._tourScrollHandler = null;
+      this.tourOpen = false;
+      this.tourReady = false;
+      this.tourStep = null;
+      this.tourSpotStyle = { display: "none" };
+      if (wasOpen) {
+        const previous = this._tourPreviousFocus;
+        this._tourPreviousFocus = null;
+        if (previous && previous.isConnected) {
+          previous.focus({ preventScroll: true });
+        }
+      }
+      this._tourFocusPending = false;
+    },
+
+    bindTourListeners() {
+      this._tourScrollArea = document.querySelector(".content");
+      this._tourScrollHandler = () => this.scheduleTourPosition();
+      if (this._tourScrollArea) {
+        this._tourScrollArea.addEventListener("scroll", this._tourScrollHandler, { passive: true });
+      }
+      this._tourResizeHandler = () => this.scheduleTourPosition();
+      window.addEventListener("resize", this._tourResizeHandler);
+    },
+
+    focusTourStep() {
+      if (!this.tourOpen) return;
+      const steps = this.tourSteps;
+      if (!steps.length) {
+        this.closeTour();
+        return;
+      }
+      let index = this.tourIndex;
+      const usable = (selector) => {
+        const element = document.querySelector(selector);
+        if (!element) return false;
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      };
+      while (index < steps.length && !usable(steps[index].selector)) {
+        index += 1;
+      }
+      if (index >= steps.length) {
+        this.closeTour();
+        return;
+      }
+      this.tourIndex = index;
+      this.tourReady = false;
+      this._tourFocusPending = true;
+      const step = steps[index];
+      const target = document.querySelector(step.selector);
+      if (!target) {
+        this.tourIndex += 1;
+        this.$nextTick(this.focusTourStep);
+        return;
+      }
+      target.scrollIntoView({ block: "nearest", inline: "center", behavior: "auto" });
+      if (this._tourTimer) clearTimeout(this._tourTimer);
+      this._tourTimer = setTimeout(() => this.measureTourStep(step), 40);
+    },
+
+    scheduleTourPosition() {
+      if (!this.tourOpen || !this.tourStep) return;
+      if (this._tourFrame) cancelAnimationFrame(this._tourFrame);
+      this._tourFrame = requestAnimationFrame(() => {
+        this._tourFrame = null;
+        if (this.tourOpen && this.tourStep) this.measureTourStep(this.tourStep);
+      });
+    },
+
+    measureTourStep(step) {
+      if (!this.tourOpen) return;
+      const target = document.querySelector(step.selector);
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) return;
+      const pad = 6;
+      const left = Math.max(0, Math.round(rect.left - pad));
+      const top = Math.max(0, Math.round(rect.top - pad));
+      const right = Math.min(window.innerWidth, Math.round(rect.right + pad));
+      const bottom = Math.min(window.innerHeight, Math.round(rect.bottom + pad));
+      const spot = {
+        left,
+        top,
+        width: Math.max(1, right - left),
+        height: Math.max(1, bottom - top),
+      };
+      this.tourSpotStyle = {
+        display: "block",
+        left: `${spot.left}px`,
+        top: `${spot.top}px`,
+        width: `${spot.width}px`,
+        height: `${spot.height}px`,
+      };
+      this.tourStep = step;
+      this.tourReady = false;
+      this.$nextTick(() => {
+        const card = this.$refs.tourCard;
+        const cardWidth = card ? card.offsetWidth : 340;
+        const cardHeight = card ? card.offsetHeight : 190;
+        const margin = 12;
+        const maxLeft = Math.max(margin, window.innerWidth - cardWidth - margin);
+        const maxTop = Math.max(margin, window.innerHeight - cardHeight - margin);
+        let left = rect.left + rect.width / 2 - cardWidth / 2;
+        let top = rect.bottom + 10;
+        if (top + cardHeight > window.innerHeight - margin) {
+          top = rect.top - cardHeight - 10;
+        }
+        if (top < margin) {
+          top = Math.min(maxTop, Math.max(margin, rect.bottom + 10));
+        }
+        left = Math.min(maxLeft, Math.max(margin, left));
+        top = Math.min(maxTop, Math.max(margin, top));
+        this.tourCardStyle = { left: `${Math.round(left)}px`, top: `${Math.round(top)}px` };
+        this.$nextTick(() => {
+          this.tourReady = true;
+          if (this._tourFocusPending) {
+            this._tourFocusPending = false;
+            this.$nextTick(() => {
+              this.$refs.tourCard?.focus({ preventScroll: true });
+            });
+          }
+        });
+      });
+    },
+
+    nextTourStep() {
+      if (this.tourIndex + 1 >= this.tourSteps.length) {
+        this.closeTour();
+        return;
+      }
+      this.tourIndex += 1;
+      this.tourReady = false;
+      this.$nextTick(this.focusTourStep);
+    },
+
+    prevTourStep() {
+      if (this.tourIndex <= 0) return;
+      this.tourIndex -= 1;
+      this.tourReady = false;
+      this.$nextTick(this.focusTourStep);
+    },
+
     onKeydown(event) {
+      if (this.tourOpen && event.key === "Escape") {
+        event.preventDefault();
+        this.closeTour();
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" && !this.current && !this.settingsOpen) {
         const active = document.activeElement;
         const inField =
@@ -1965,16 +2371,20 @@ createApp({
         }
       }
       if (event.key === "Escape") {
+        if (this.moreOpen) {
+          this.closeMoreMenu(true);
+          return;
+        }
         if (this.pageMenuOpen) {
-          this.pageMenuOpen = false;
+          this.closePageMenu(true);
           return;
         }
         if (this.sortOpen) {
-          this.sortOpen = false;
+          this.closeSortMenu(true);
           return;
         }
         if (this.groupOpen) {
-          this.groupOpen = false;
+          this.closeGroupMenu(true);
           return;
         }
         if (this.settingsOpen) {
@@ -2142,7 +2552,8 @@ createApp({
     },
 
     kindColor(kind) {
-      return KIND_COLORS[kind] || KIND_COLORS.other;
+      const palette = this.theme === "light" ? KIND_COLORS_LIGHT : KIND_COLORS;
+      return palette[kind] || palette.other;
     },
 
     fmtSize,

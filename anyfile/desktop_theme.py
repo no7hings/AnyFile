@@ -29,31 +29,31 @@ DELEGATE_COLORS = {
     "dark": {
         "pill": "#3a3150",
         "folder": "#8f8f96",
-        "folder_empty": "#5f5f66",
+        "folder_empty": "#8f8f96",
         "text_sel": "#e9e1fa",
         "text": "#b9b9c0",
-        "text_empty": "#7f7f85",
+        "text_empty": "#9a9aa2",
         "group_text": "#a2a2a8",
-        "group_empty": "#6f6f75",
+        "group_empty": "#9a9aa2",
         "count": "#8f8f96",
-        "count_empty": "#5f5f66",
-        "group_count": "#7f7f85",
+        "count_empty": "#9a9aa2",
+        "group_count": "#9a9aa2",
         "accent": "#b8a9dd",
         "line": "#3a3a3a",
     },
     "light": {
         "pill": "#e6e0f4",
         "folder": "#73737c",
-        "folder_empty": "#a3a3ac",
+        "folder_empty": "#73737c",
         "text_sel": "#3f3260",
         "text": "#3c3c44",
-        "text_empty": "#96969f",
+        "text_empty": "#696973",
         "group_text": "#4d4d56",
-        "group_empty": "#8b8b94",
-        "count": "#73737c",
-        "count_empty": "#a3a3ac",
-        "group_count": "#8b8b94",
-        "accent": "#8a76bd",
+        "group_empty": "#696973",
+        "count": "#6b6b74",
+        "count_empty": "#696973",
+        "group_count": "#696973",
+        "accent": "#6a559e",
         "line": "#d9d9e2",
     },
 }
@@ -71,6 +71,9 @@ QToolButton { font-size: 12px; }
 QMenuBar { background: #1f1f1f; border-bottom: 1px solid #333333; padding: 2px 6px; }
 QMenuBar::item { padding: 5px 10px; border-radius: 4px; background: transparent; }
 QMenuBar::item:selected { background: rgba(184,169,221,0.14); color: #b8a9dd; }
+QWidget#menuStrip { background: #1f1f1f; border-bottom: 1px solid #333333; }
+QToolButton#menuButton { background: transparent; border: none; color: #f2f2f3; font-size: 12px; padding: 0 9px; border-radius: 4px; }
+QToolButton#menuButton:hover, QToolButton#menuButton[menuOpen="true"] { background: rgba(184,169,221,0.14); color: #b8a9dd; }
 QMenu { background: #262626; border: 1px solid #3a3a3a; border-radius: 4px; padding: 6px; font-size: 12px; }
 QMenu::item { min-height: 28px; padding: 0 24px 0 12px; border-radius: 4px; }
 QMenu::item:selected { background: rgba(184,169,221,0.14); color: #ffffff; }
@@ -96,13 +99,13 @@ QTreeWidget::branch:selected { background: transparent; }
 QLabel#dockHint { color: #8f8f96; font-size: 11px; }
 QLabel#spaceContext { background: rgba(184,169,221,0.12); border: 1px solid rgba(184,169,221,0.30); border-radius: 5px; padding: 8px 10px; color: #e9e1fa; font-size: 13px; font-weight: 600; }
 QLabel#dockSection { color: #8f8f96; font-size: 11px; padding-left: 4px; }
-QToolButton#tagAdd { border: none; background: transparent; color: #8f8f96; font-size: 18px; padding: 0 3px; min-width: 22px; min-height: 22px; border-radius: 4px; }
+QToolButton#tagAdd { border: none; background: transparent; color: #8f8f96; font-size: 21px; padding: 0 4px; min-width: 24px; min-height: 24px; border-radius: 4px; }
 QToolButton#tagAdd:hover { background: rgba(255,255,255,0.07); color: #ffffff; }
 QWidget#tagContainer { background: transparent; }
 QLabel#detailThumb { background: #1f1f1f; border: 1px solid #333333; border-radius: 4px; color: #8f8f96; }
 QToolButton#detailTag { background: #262626; border: 1px solid #3a3a3a; border-radius: 4px; padding: 3px 7px; color: #b9b9c0; font-size: 11px; }
 QToolButton#detailTag:hover { border-color: rgba(255,120,140,0.45); color: #ffc9d2; }
-QLabel#detailTagEmpty { color: #7f7f85; font-size: 11px; }
+QLabel#detailTagEmpty { color: #a2a2a8; font-size: 11px; }
 QToolButton#detailTagAdd { background: transparent; border: 1px dashed #3a3a3a; border-radius: 4px; padding: 1px 7px; color: #a2a2a8; font-size: 12px; }
 QToolButton#detailTagAdd:hover { border-color: rgba(184,169,221,0.5); color: #b8a9dd; }
 QFrame#rootCard { background: #232323; border: 1px solid #343434; border-radius: 4px; }
@@ -112,13 +115,13 @@ QPushButton#filterQuick { padding: 2px 8px; font-size: 11px; }
 QPushButton#filterQuick:checked { background: #3a3150; border-color: #b8a9dd; color: #ffffff; }
 QPlainTextEdit#detailNote { background: #232323; border: 1px solid #3a3a3a; border-radius: 4px; color: #d2d2d6; padding: 6px; selection-background-color: #3a3150; selection-color: #ffffff; font-size: 11px; }
 QPlainTextEdit#detailNote:focus { border-color: rgba(184,169,221,0.5); }
-QLabel#detailNoteStatus { color: #7f7f85; font-size: 11px; }
+QLabel#detailNoteStatus { color: #a2a2a8; font-size: 11px; }
 QLabel#tagEditHint { color: #9a9aa2; font-size: 11px; }
 QListWidget#tagEditList::item { padding: 6px 8px; }
 QToolButton#tagChip { background: #262626; border: 1px solid #3a3a3a; border-radius: 4px; color: #b9b9c0; padding: 4px 9px; font-size: 11px; }
 QToolButton#tagChip:hover { border-color: rgba(184,169,221,0.45); color: #ffffff; }
 QToolButton#tagChip:checked { background: rgba(184,169,221,0.14); border-color: rgba(184,169,221,0.4); color: #b8a9dd; }
-QToolButton#tagChip[empty="true"] { color: #6f6f75; border-color: #2e2e2e; }
+QToolButton#tagChip[empty="true"] { color: #9a9aa2; border-color: #2e2e2e; }
 QToolButton#tagGroupHeader { border: none; background: transparent; color: #8f8f96; font-size: 11px; font-weight: 600; padding: 4px 5px 2px; text-align: left; }
 QToolButton#tagGroupHeader:hover { color: #ffffff; background: rgba(184,169,221,0.08); border-radius: 3px; }
 QToolButton#tagGroupHeader[dragActive="true"] { color: #b8a9dd; background: rgba(184,169,221,0.16); border: 1px dashed #b8a9dd; border-radius: 4px; }
@@ -134,11 +137,11 @@ QLabel#dockTitleLabel { color: #b9b9c0; font-size: 12px; }
 QToolButton#spaceSwitcher { background: transparent; border: none; color: #d2d2d6; font-size: 12px; padding: 2px 8px; border-radius: 4px; }
 QToolButton#spaceSwitcher:hover { background: rgba(184,169,221,0.12); color: #ffffff; }
 QToolButton#spaceSwitcher::menu-indicator { image: none; width: 0; height: 0; }
-QToolButton#dockTitleButton { border: none; background: transparent; color: #8f8f96; font-size: 13px; min-width: 20px; min-height: 20px; border-radius: 4px; }
+QToolButton#dockTitleButton { border: none; background: transparent; color: #8f8f96; font-size: 15px; font-weight: 500; padding: 0 2px; min-width: 22px; min-height: 22px; border-radius: 4px; }
 QToolButton#dockTitleButton:hover { background: rgba(255,255,255,0.07); color: #ffffff; }
-QToolButton#detailMenu, QToolButton#dockMenu { background: transparent; border: none; border-radius: 4px; color: #b9b9c0; font-size: 16px; padding: 0 6px; min-width: 24px; min-height: 22px; }
-QToolButton#detailMenu:hover, QToolButton#dockMenu:hover { background: rgba(255,255,255,0.07); color: #ffffff; }
-QToolButton#detailMenu::menu-indicator, QToolButton#dockMenu::menu-indicator { image: none; width: 0; height: 0; }
+QToolButton#detailMenu, QToolButton#dockMenu, QToolButton#dockMore { background: transparent; border: none; border-radius: 4px; color: #b9b9c0; font-size: 14px; font-weight: 600; letter-spacing: 0.5px; padding: 0 3px; min-width: 22px; min-height: 22px; }
+QToolButton#detailMenu:hover, QToolButton#dockMenu:hover, QToolButton#dockMore:hover { background: rgba(255,255,255,0.07); color: #ffffff; }
+QToolButton#detailMenu::menu-indicator, QToolButton#dockMenu::menu-indicator, QToolButton#dockMore::menu-indicator { image: none; width: 0; height: 0; }
 QToolButton::menu-indicator { image: none; width: 0; height: 0; }
 QListWidget { background: #1f1f1f; border: 1px solid #3a3a3a; border-radius: 4px; outline: none; padding: 4px; }
 QListWidget::item { min-height: 28px; padding: 0 10px; border-radius: 4px; font-size: 12px; }
@@ -237,8 +240,8 @@ QSS_LIGHT_MAP = {
     "#d2d2d6": "#4d4d56",
     "#c9c9cf": "#4d4d56",
     "#b9b9c0": "#4d4d56",
-    "#a2a2a8": "#73737c",
-    "#8f8f96": "#73737c",
+    "#a2a2a8": "#6b6b74",
+    "#8f8f96": "#6b6b74",
     "#8a8a90": "#8b8b94",
     "#7f7f85": "#8b8b94",
     "#6f6f75": "#8b8b94",
@@ -263,10 +266,10 @@ QSS_LIGHT_MAP = {
     "#1a1a1a": "#f4f4f7",
     "#141414": "#e6e6ed",
     "#4a4a4a": "#c4c4d0",
-    "#b8a9dd": "#8a76bd",
-    "#9783c6": "#8a76bd",
-    "#a895d2": "#7864aa",
-    "#8f7fb5": "#8a76bd",
+    "#b8a9dd": "#6a559e",
+    "#9783c6": "#6a559e",
+    "#a895d2": "#5f4a8c",
+    "#8f7fb5": "#6a559e",
     "#ffd3a3": "#9a5b16",
 }
 
@@ -286,7 +289,7 @@ def themed_qss(base: str, theme: str) -> str:
 QToolButton#tagChip { background: #ffffff; border-color: #d9d9e2; color: #4d4d56; }
 QToolButton#tagChip:hover { border-color: #b8a9dd; color: #26262c; }
 QToolButton#tagChip:checked { background: #eee8f8; border-color: #b8a9dd; color: #6f5a9e; }
-QToolButton#tagChip[empty="true"] { color: #9a9aa3; border-color: #e2e2e9; }
+QToolButton#tagChip[empty="true"] { color: #696973; border-color: #d9d9e2; }
 QToolButton#tagGroupHeader { color: #77707f; }
 QToolButton#tagGroupHeader:hover { color: #26262c; background: rgba(109,90,156,0.08); }
 QToolButton#tagGroupHeader[dragActive="true"] { color: #6d5a9c; background: rgba(109,90,156,0.12); border: 1px dashed #b8a9dd; }
@@ -303,7 +306,7 @@ def theme_palette(theme: str) -> QPalette:
         palette.setColor(QPalette.Text, QColor("#26262c"))
         palette.setColor(QPalette.Button, QColor("#ececf2"))
         palette.setColor(QPalette.ButtonText, QColor("#26262c"))
-        palette.setColor(QPalette.Highlight, QColor("#8a76bd"))
+        palette.setColor(QPalette.Highlight, QColor("#6a559e"))
         palette.setColor(QPalette.HighlightedText, QColor("#ffffff"))
         palette.setColor(QPalette.ToolTipBase, QColor("#ffffff"))
         palette.setColor(QPalette.ToolTipText, QColor("#26262c"))

@@ -157,6 +157,7 @@ from anyfile.desktop_widgets import (
     FlowLayout,
     TagEditDialog,
 )
+from anyfile.desktop_instance import DesktopInstance
 from anyfile.desktop_theme import (
     PLAYER_QSS,
     QSS,
@@ -279,6 +280,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AnyFile 桌面版")
     parser.add_argument("--root", type=Path, default=None)
     parser.add_argument("--port", type=int, default=8848)
+    parser.add_argument(
+        "--allow-multiple",
+        action="store_true",
+        help="允许启动多个主窗口（默认关闭；仅用于测试）",
+    )
     parser.add_argument("--screenshot", type=Path, default=None, help=argparse.SUPPRESS)
     parser.add_argument(
         "--screenshot-mode",
@@ -289,21 +295,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     explicit_root = Path(args.root).expanduser().resolve() if args.root else None
-    try:
-        app = create_app(root=explicit_root)
-    except OSError as exc:
-        print(f"[AnyFile] 启动失败：{exc}", file=sys.stderr)
-        show_startup_error(str(exc))
-        return 1
-    library = app.extensions["library"]
-
-    port = find_port(args.port)
-    server = make_server("127.0.0.1", port, app, threaded=True)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-
-    base_url = f"http://127.0.0.1:{port}"
-    print(f"[mcp] {base_url}/mcp", flush=True)
 
     ui_scale = configured_ui_scale()
     follow_system = configured_follow_system()
@@ -318,6 +309,32 @@ def main(argv: list[str] | None = None) -> int:
     qt_app.setApplicationName(APP_NAME)
     qt_app.setApplicationDisplayName("")
     qt_app.setStyle("Fusion")
+
+    instance = None
+    if not args.screenshot and not args.allow_multiple:
+        instance = DesktopInstance()
+        if not instance.primary:
+            # 已经有主窗口：通知它到前台，然后立即退出，避免第二个进程碰数据库。
+            return 0
+
+    try:
+        app = create_app(root=explicit_root)
+    except OSError as exc:
+        if instance is not None:
+            instance.close()
+        print(f"[AnyFile] 启动失败：{exc}", file=sys.stderr)
+        show_startup_error(str(exc))
+        return 1
+    library = app.extensions["library"]
+
+    port = find_port(args.port)
+    server = make_server("127.0.0.1", port, app, threaded=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    base_url = f"http://127.0.0.1:{port}"
+    print(f"[mcp] {base_url}/mcp", flush=True)
+
     apply_theme_to_app(qt_app, configured_theme())
 
     window = AnyFileWindow(base_url, library.root)
@@ -334,8 +351,27 @@ def main(argv: list[str] | None = None) -> int:
                     min(window.height(), max_height),
                 )
     if args.screenshot:
-        # 截图时置顶，避免被其他窗口遮挡导致抓屏失真
+        # 截图时置顶，避免被其他窗口遮挡导致抓屏失败
         window.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+
+    def activate_window() -> None:
+        if window.isMinimized():
+            window.showNormal()
+        else:
+            window.show()
+        window.raise_()
+        window.activateWindow()
+        if sys.platform == "win32":
+            try:
+                ctypes.windll.user32.SetForegroundWindow(int(window.winId()))
+            except Exception:  # noqa: BLE001
+                pass
+
+    if instance is not None:
+        instance.activation_requested.connect(activate_window)
+        if instance.take_pending_activation():
+            QTimer.singleShot(0, activate_window)
+
     window.show()
 
     if args.screenshot:
@@ -397,6 +433,8 @@ def main(argv: list[str] | None = None) -> int:
         QTimer.singleShot(6500, capture)
 
     exit_code = qt_app.exec()
+    if instance is not None:
+        instance.close()
     server.shutdown()
     thread.join(timeout=3)
     library.close()
