@@ -5,21 +5,30 @@
 ![AnyFile 桌面界面](Cover.jpg)
 
 > **维护原则：稳定性 > 流畅性 > 炫酷功能。**
-> **普通用户只需要双击 `AnyFile.bat`。** MCP / Agent 接入是给自动化工具用的，随程序在后台启动，不需要日常配置或额外窗口。
+> **从源码首次使用：先双击 `setup.bat`，再双击 `AnyFile.bat`。** 完整发布包可自带便携运行时，直接双击 `AnyFile.bat`；MCP / Agent 接入随程序在后台启动，不需要日常配置或额外窗口。
 
 > 新功能先保证不破坏扫描、播放、图片预览和现有数据；性能优化优先于新增动画。修改播放器、图片查看器、状态同步前先读本文档的“给后续 Agent 的开发说明”。
 
 ## 快速开始
 
-双击 **`AnyFile.bat`** → 由 `AnyFile.vbs` 以正常用户权限启动 Python，打开 AnyFile 桌面窗口。
+### 从 GitHub 源码首次运行
 
-也可以：
+1. 安装 **Python 3.10–3.13**（推荐 3.12）。Windows 安装时勾选 **Add python.exe to PATH**。
+2. 双击 **`setup.bat`**。它会创建项目内的 `.venv`，并安装 Flask、PySide6、imageio-ffmpeg 等依赖。
+3. 双击 **`AnyFile.bat`** 启动。
 
-- 网页版：在项目根目录运行 `python\python.exe app.py --open`，只启动 Flask 服务并自动打开浏览器（<http://127.0.0.1:8848/>）。
-- 想先看看效果又没准备素材：运行 `python\python.exe tools\make_demo.py` 生成一套演示文件到 `资源文件夹`。
-- 桌面版调试参数：`python\python.exe desktop.py --port 8911 --root 资源文件夹`。
+`setup.bat` 不会安装或修改你的个人 Python 环境，只在项目目录建立 `.venv/`；依赖下载约几百 MB，首次需要联网。
 
-> 项目内已经内置便携 Python 3.12（`python/`）以及 Flask、imageio-ffmpeg、PySide6，双击 bat 即可运行，不需要另外安装 Python。
+也可以手动执行：
+
+```powershell
+py -3.12 setup.py
+.\.venv\Scripts\python.exe app.py --open
+.\.venv\Scripts\python.exe tools\make_demo.py
+.\.venv\Scripts\python.exe desktop.py --port 8911 --root 资源文件夹
+```
+
+> GitHub 仓库**不包含** `python/` 便携运行时（它被 `.gitignore` 排除）。完整发布包可以自带 `python/`，此时可直接双击 `AnyFile.bat`，无需运行 `setup.bat`。
 
 ## 功能
 
@@ -66,6 +75,8 @@ AnyFile/
 ├─ AnyFile.bat            # 双击启动桌面版（调用 AnyFile.vbs）
 ├─ AnyFile.vbs            # 通过 ShellExecute 以正常用户权限启动 Python
 ├─ requirements.txt       # Flask / imageio-ffmpeg / PySide6
+├─ setup.py               # 创建 .venv 并安装依赖
+├─ setup.bat              # 双击安装运行环境
 ├─ anyfile/
 │  ├─ __init__.py         # create_app、Flask 页面与全部 HTTP API
 │  ├─ agent.py            # /api/agent HTTP Agent API
@@ -101,7 +112,7 @@ AnyFile/
 ├─ tools/
 │  ├─ make_demo.py        # 生成演示视频 / 图片 / 音频 / 文档
 │  └─ get_wheels.py       # 下载 PySide6 wheel（离线安装备用）
-└─ python/                # 内置便携 Python 3.12 运行时
+└─ python/                # 可选：本地/发布包的便携 Python，不提交 Git
 ```
 
 ## 给后续 Agent 的开发说明
@@ -410,8 +421,8 @@ Agent API 的路由、幂等性和 `dry_run` 约定见 [docs/AGENT_API.md](docs/
 
 - **不提交**：`python/` 内置运行时、`资源文件夹/` 里的实际媒体、`data/`、`.tmp*/`、`__pycache__/`、数据库/缩略图/预览/WebEngine 缓存、桌面 `settings.ini`、日志和编辑器目录。
 - **保留**：源码、模板、静态资源、`docs/` 文档与截图、`requirements.txt`、启动脚本，以及 `资源文件夹/.gitkeep` 占位文件。
-- clone 后如果没有内置运行时：安装 `requirements.txt` 的依赖，或从完整发布包复制 `python/`；`资源文件夹` 不存在时首次启动会自动创建。
-- 样本媒体不要用 Git LFS 提交；需要演示数据时运行 `python\python.exe tools\make_demo.py`。
+- clone 后如果没有内置运行时：双击 `setup.bat` 安装到 `.venv`，或从完整发布包复制 `python/`；`资源文件夹` 不存在时首次启动会自动创建。
+- 样本媒体不要用 Git LFS 提交；需要演示数据时运行 `.venv\Scripts\python.exe tools\make_demo.py`。
 - 提交前建议检查：
 
 ```powershell

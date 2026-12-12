@@ -7,12 +7,14 @@ echo  AnyFile EXE builder
 echo ============================================
 echo.
 
-if not exist "python\python.exe" goto :no_python
 if not exist "desktop.py" goto :no_project
 if not exist "templates\index.html" goto :no_project
 if not exist "static\js\app.js" goto :no_project
 
-set "PY=python\python.exe"
+set "PY="
+if exist "python\python.exe" set "PY=python\python.exe"
+if not defined PY if exist ".venv\Scripts\python.exe" set "PY=.venv\Scripts\python.exe"
+if not defined PY goto :no_python
 
 "%PY%" -c "import sys; assert sys.version_info >= (3, 10)" >nul 2>nul
 if errorlevel 1 goto :bad_python

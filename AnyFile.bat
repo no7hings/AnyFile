@@ -4,10 +4,10 @@ cd /d "%~dp0"
 
 title AnyFile
 
-if not exist "python\pythonw.exe" (
+if not exist ".venv\Scripts\pythonw.exe" if not exist "python\pythonw.exe" (
     echo.
-    echo [AnyFile] python\pythonw.exe not found.
-    echo Please keep the project folder complete.
+    echo [AnyFile] runtime not installed.
+    echo Please double-click setup.bat first.
     echo.
     pause
     exit /b 1
