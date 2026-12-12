@@ -38,6 +38,8 @@
 - **全局静音**：顶栏扬声器按钮（桌面版快捷键 `Ctrl+M`）一键静音所有播放中的视频/音频，状态会记住。
 - **单击选中、双击打开**：单击卡片在右侧详情面板查看信息，双击视频/图片/音频进入预览；右键卡片可复制路径、复制文件（资源管理器可直接粘贴）、打开文件夹、设置别名或删除文件（有二次确认，Windows 下移到回收站）；别名只改变 AnyFile 里的显示名称，不改磁盘文件名。右键菜单里的「添加到自定义分组」可以把文件手动归档到某个自定义分类（与扩展名规则并存，可勾选/取消）。 支持 Shift 连选、Ctrl 增减选，以及拖拽多选。
 - **视频播放**：网页版用浏览器 `<video>`；桌面版用 QtMultimedia 原生播放器，优先读取本地文件（避免 HTTP 流的 FFmpeg `File ended prematurely`），支持播放列表面板、最大化（F/双击）、全屏按钮、`Esc` 退出全屏、倍速、点击跳转进度、`←/→` 单帧步进、`Ctrl+←/→` ±5s、`J/L` ±10s、音量与静音、循环（关/列表/单集）、续播（可在顶栏扩展菜单关闭）、截图、加载/缓冲动画、画面比例、内嵌音轨/字幕轨，以及同目录外挂 `.srt/.ass/.vtt` 字幕（可调延迟）；上一集/下一集按当前筛选列表顺序切换。滚轮缩放画面（0.25×–5×），按住鼠标中键拖动画布，`Ctrl+0` 复位；底部工具条独立于视频画布，不随缩放变化。
+
+- **进度条悬停预览**：将鼠标悬停在播放器进度条上，会显示对应时间点的时间和视频帧缩略图；帧缩略图由 ffmpeg 按秒缓存到 `~/.any-file/player-previews`，不改变播放位置，也不修改源视频。
 - **图片查看器**：打开后占满整个面板，滚轮缩放（0.25×–8×），按住鼠标中键拖动画布，双击复位，`Esc` 关闭，`←/→` 切换。图片使用最长边 1600px 的预览缓存；首次打开先显示原图并在后台生成缓存，加载中显示动画。大图不会再创建永久合成层。
 - **文档预览**：txt/md/json/代码/字幕直接阅读；docx/xlsx/pptx 用本地解析提取文字做简单预览（Word 段落、Excel 工作表行列、PPT 分页文字）。旧版 .doc/.xls/.ppt 仍用默认程序打开。
 - **MCP 自动接入**：MCP 合并进 Flask 网页后端，启动 AnyFile 后 `/mcp`（Streamable HTTP）自动可用；客户端直接连 `http://127.0.0.1:8848/mcp`，不需要单独 bat 或独立进程。Agent 修改分类/标签/目录后，页面和桌面侧边栏约 1.2 秒内自动刷新。 还支持 `ui_action` 模拟页面操作（切分类、选文件、打开预览等）。
@@ -180,6 +182,8 @@ SQLite 文件：默认空间为 `<data_dir>/anyfile.db`，新空间为 `<data_di
 
 ### 6. 播放器（anyfile/desktop_player.py · PlayerWindow）
 
+
+- 进度条悬停预览由 `SeekSlider.hovered` 发出位置，`SeekPreviewPopup` 显示时间；主线程用 120ms 防抖，后台线程调用 ffmpeg 截取当前秒的帧并写缓存，完成后通过 Qt 信号回主线程加载 `QPixmap`。不要在主线程执行 ffmpeg，也不要在鼠标移动时调用 `QMediaPlayer.setPosition` 来取帧。
 - **视频源**：桌面端优先 `QUrl.fromLocalFile(item["path"])`；只有路径不存在时才回退到 `/api/stream/<id>`。不要改回总是走 HTTP，Matroska/WebM 会出现 FFmpeg `File ended prematurely`。
 - **加载**：`_set_source()` 显示 loading overlay；`_start_playback()` 只设置源并置 `_autoplay_waiting=True`，等 `LoadedMedia/BufferedMedia` 后才 `play()`。加载遮罩最后在 `_maybe_finish_loading()` 中根据首帧、播放进度和状态收起。
 - **错误**：`_on_error()` 会暂停并提示，不再继续播放残帧；`Demuxing failed` 等不支持编码应提示改用系统播放器。
@@ -304,6 +308,7 @@ AnyFile 提供两种给 Agent 整理分类和标签的接入方式：
 | `spaces/<id>/` | 新空间的独立数据库、缩略图、预览、备份 |
 | `spaces-trash/` | 删除空间时移动到这里，便于恢复；不涉及资源文件 |
 | `thumbs/` | 默认空间缩略图缓存 |
+| `player-previews/` | 播放器进度条悬停帧缩略图缓存 |
 | `previews/` | 图片查看器预览缓存（最长边 1600px） |
 | `backups/` | 启动时自动生成的数据库备份（最多保留 10 份） |
 | `settings.ini` | 桌面窗口/面板布局、主题、UI 缩放、分类展开状态、播放器设置、续播位置 |

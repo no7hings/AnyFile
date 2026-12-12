@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import imageio_ffmpeg
 
 from PySide6.QtCore import (
     QEvent,
@@ -19,6 +23,7 @@ from PySide6.QtCore import (
     QTimer,
     QUrl,
     Qt,
+    Signal,
 )
 from PySide6.QtGui import (
     QColor,
@@ -35,6 +40,7 @@ from PySide6.QtGui import (
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem, QVideoWidget
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QFileDialog,
     QFrame,
@@ -54,6 +60,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .config import data_dir
 from .desktop_theme import (
     PLAYER_QSS,
     get_ui_theme,
@@ -169,7 +176,14 @@ class VolumePopup(QWidget):
         self.show()
 
 class SeekSlider(QSlider):
-    """点击轨道直接跳转的进度条。"""
+    """点击轨道直接跳转的进度条；悬停时上报时间位置。"""
+
+    hovered = Signal(int, int)
+    hover_left = Signal()
+
+    def __init__(self, orientation, parent=None):
+        super().__init__(orientation, parent)
+        self.setMouseTracking(True)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         super().mousePressEvent(event)
@@ -182,6 +196,92 @@ class SeekSlider(QSlider):
             )
             self.setValue(value)
             self.sliderMoved.emit(value)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        super().mouseMoveEvent(event)
+        if self.maximum() > self.minimum():
+            x = int(event.position().x())
+            value = QStyle.sliderValueFromPosition(
+                self.minimum(),
+                self.maximum(),
+                x,
+                max(1, self.width()),
+            )
+            self.hovered.emit(int(value), x)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self.hover_left.emit()
+        super().leaveEvent(event)
+
+
+class SeekPreviewPopup(QFrame):
+    """进度条悬停预览：当前时间 + 当前帧缩略图。"""
+
+    def __init__(self):
+        super().__init__(None, Qt.ToolTip | Qt.FramelessWindowHint)
+        self.setObjectName("seekPreview")
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setFixedWidth(256)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 7)
+        layout.setSpacing(5)
+        self.image = QLabel("载入画面…")
+        self.image.setObjectName("seekPreviewImage")
+        self.image.setFixedSize(240, 135)
+        self.image.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.image)
+        self.time_label = QLabel("0:00")
+        self.time_label.setObjectName("seekPreviewTime")
+        self.time_label.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.time_label)
+        self.apply_theme()
+
+    def apply_theme(self) -> None:
+        dark = is_dark()
+        bg = "#1f1f1f" if dark else "#ffffff"
+        border = "#3a3a3a" if dark else "#d9d9e2"
+        text = "#f2f2f3" if dark else "#26262c"
+        muted = "#a2a2a8" if dark else "#73737c"
+        self.setStyleSheet(
+            f"QFrame#seekPreview {{ background: {bg}; border: 1px solid {border}; border-radius: 6px; }}"
+            f"QLabel#seekPreviewImage {{ background: #141414; border-radius: 4px; color: {muted}; font-size: 11px; }}"
+            f"QLabel#seekPreviewTime {{ color: {text}; font-size: 12px; font-weight: 600; }}"
+        )
+
+    def set_time(self, text: str) -> None:
+        self.time_label.setText(text)
+
+    def set_placeholder(self, text: str) -> None:
+        self.image.clear()
+        self.image.setText(text)
+
+    def set_frame(self, path: str) -> None:
+        pixmap = QPixmap(path)
+        if pixmap.isNull():
+            self.set_placeholder("无法读取预览")
+            return
+        self.image.setPixmap(
+            pixmap.scaled(
+                self.image.size(),
+                Qt.KeepAspectRatio,
+                Qt.SmoothTransformation,
+            )
+        )
+
+    def show_at(self, x: int, y: int) -> None:
+        self.adjustSize()
+        app = QApplication.instance()
+        screen = app.screenAt(QPoint(x, y)) if app is not None else None
+        area = screen.availableGeometry() if screen is not None else None
+        left = area.left() + 8 if area is not None else 0
+        right = area.right() - 8 - self.width() if area is not None else x
+        top = area.top() + 8 if area is not None else 0
+        px = max(left, min(right, x - self.width() // 2))
+        py = max(top, y - self.height() - 10)
+        self.move(px, py)
+        self.show()
+        self.raise_()
 
 class CirclePlayButton(QPushButton):
     """抗锯齿的圆形播放按钮，避免 QSS 圆角边框出现锯齿。"""
@@ -230,6 +330,8 @@ class CirclePlayButton(QPushButton):
 
 class PlayerWindow(QDialog):
     """桌面原生播放器：全屏、速度、音轨/字幕、画面比例、上下集。"""
+
+    preview_ready = Signal(str, int, str)
 
     def __init__(
         self,
@@ -305,6 +407,20 @@ class PlayerWindow(QDialog):
         self._video_zoom = 1.0
         self._video_pan = QPointF(0, 0)
         self._video_panning = False
+        self._hover_ms = 0
+        self._preview_pending: set[int] = set()
+        self._preview_cache: dict[int, str] = {}
+        self._preview_closed = False
+        self._preview_executor = ThreadPoolExecutor(
+            max_workers=2,
+            thread_name_prefix="seek-preview",
+        )
+        self._preview_debounce = QTimer(self)
+        self._preview_debounce.setSingleShot(True)
+        self._preview_debounce.setInterval(120)
+        self._preview_debounce.timeout.connect(self._request_seek_preview)
+        self._preview_popup = SeekPreviewPopup()
+        self.preview_ready.connect(self._on_preview_ready)
         self._video_pan_start = QPoint()
         self._video_pan_origin = QPointF(0, 0)
 
@@ -455,6 +571,8 @@ class PlayerWindow(QDialog):
         self.position.setPageStep(10000)
         self.position.setFocusPolicy(Qt.NoFocus)
         self.position.sliderMoved.connect(self.player.setPosition)
+        self.position.hovered.connect(self._on_seek_hover)
+        self.position.hover_left.connect(self._hide_seek_preview)
         seek_row.addWidget(self.position, 1)
 
         self.duration_label = QLabel("0:00")
@@ -779,6 +897,8 @@ class PlayerWindow(QDialog):
 
     def apply_theme(self, theme: str) -> None:
         self.setStyleSheet(themed_qss(PLAYER_QSS, theme))
+        if hasattr(self, "_preview_popup"):
+            self._preview_popup.apply_theme()
         self._refresh_icons()
         self.update()
 
@@ -913,6 +1033,159 @@ class PlayerWindow(QDialog):
     def _seek_relative(self, seconds: int) -> None:
         target = max(0, min(self.player.duration(), self.player.position() + seconds * 1000))
         self.player.setPosition(target)
+
+    @staticmethod
+    def _preview_bucket(position_ms: int) -> int:
+        return max(0, int(round(max(0, position_ms) / 1000.0)))
+
+    def _preview_source(self) -> str:
+        path = str(self.item.get("path") or "")
+        return path if path and Path(path).is_file() else ""
+
+    def _preview_target(self, bucket: int) -> Path:
+        file_id = re.sub(r"[^0-9A-Za-z_-]+", "_", str(self.item.get("id") or "video"))[:80]
+        mtime = int(float(self.item.get("mtime") or 0))
+        return data_dir() / "player-previews" / f"{file_id}_{mtime}_{bucket}.jpg"
+
+    def _on_seek_hover(self, position: int, x: int) -> None:
+        self._hover_ms = int(position)
+        self._preview_popup.set_time(fmt_time(position))
+        if self.item.get("kind") != "video":
+            self._preview_popup.set_placeholder("音频")
+        else:
+            bucket = self._preview_bucket(position)
+            cached = self._preview_cache.get(bucket)
+            if cached:
+                self._preview_popup.set_frame(cached)
+            elif not self._preview_source():
+                self._preview_popup.set_placeholder("无本地画面预览")
+            else:
+                target = self._preview_target(bucket)
+                if target.is_file() and target.stat().st_size > 0:
+                    self._preview_cache[bucket] = str(target)
+                    self._preview_popup.set_frame(str(target))
+                else:
+                    self._preview_popup.set_placeholder("载入画面…")
+        global_pos = self.position.mapToGlobal(QPoint(x, 0))
+        self._preview_popup.show_at(global_pos.x(), global_pos.y())
+        if self.item.get("kind") == "video" and self._preview_source():
+            self._preview_debounce.start()
+
+    def _hide_seek_preview(self) -> None:
+        self._preview_debounce.stop()
+        self._preview_popup.hide()
+
+    def _request_seek_preview(self) -> None:
+        if self._preview_closed or self.item.get("kind") != "video":
+            return
+        if not self._preview_popup.isVisible():
+            return
+        source = self._preview_source()
+        if not source:
+            return
+        bucket = self._preview_bucket(self._hover_ms)
+        if bucket in self._preview_cache:
+            return
+        target = self._preview_target(bucket)
+        if target.is_file() and target.stat().st_size > 0:
+            self._preview_cache[bucket] = str(target)
+            if self._preview_popup.isVisible():
+                self._preview_popup.set_frame(str(target))
+            return
+        if bucket in self._preview_pending:
+            return
+        self._preview_pending.add(bucket)
+        item_id = str(self.item.get("id") or "")
+        self._preview_executor.submit(
+            self._extract_seek_preview,
+            item_id,
+            bucket,
+            source,
+            target,
+        )
+
+    def _extract_seek_preview(
+        self,
+        item_id: str,
+        bucket: int,
+        source: str,
+        target: Path,
+    ) -> None:
+        path = ""
+        tmp = target.with_name(f"{target.name}.{time.time_ns()}.tmp.jpg")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+            cmd = [
+                ffmpeg,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-nostdin",
+                "-ss",
+                str(bucket),
+                "-i",
+                source,
+                "-map",
+                "0:v:0",
+                "-frames:v",
+                "1",
+                "-an",
+                "-sn",
+                "-vf",
+                "scale=240:-2:flags=lanczos",
+                "-q:v",
+                "4",
+                "-y",
+                str(tmp),
+            ]
+            subprocess.run(
+                cmd,
+                capture_output=True,
+                timeout=15,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if tmp.is_file() and tmp.stat().st_size > 0:
+                tmp.replace(target)
+                path = str(target)
+        except Exception:  # noqa: BLE001
+            path = ""
+        finally:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+        if self._preview_closed:
+            return
+        try:
+            self.preview_ready.emit(item_id, bucket, path)
+        except RuntimeError:
+            pass
+
+    def _on_preview_ready(self, item_id: str, bucket: int, path: str) -> None:
+        self._preview_pending.discard(bucket)
+        if self._preview_closed:
+            return
+        if item_id != str(self.item.get("id") or ""):
+            return
+        if not path:
+            if self._preview_popup.isVisible() and self._preview_bucket(self._hover_ms) == bucket:
+                self._preview_popup.set_placeholder("无法读取预览")
+            return
+        self._preview_cache[bucket] = path
+        if (
+            self._preview_popup.isVisible()
+            and self._preview_bucket(self._hover_ms) == bucket
+        ):
+            self._preview_popup.set_frame(path)
+
+    def _clear_seek_preview(self) -> None:
+        self._preview_debounce.stop()
+        self._hover_ms = 0
+        self._preview_pending.clear()
+        self._preview_cache.clear()
+        self._preview_popup.set_placeholder("载入画面…")
+        self._preview_popup.hide()
 
     def _on_position(self, position: int) -> None:
         if not self.position.isSliderDown():
@@ -1217,6 +1490,7 @@ class PlayerWindow(QDialog):
         self._save_resume()
         self.queue_index = index
         self.item = dict(self.queue[index])
+        self._clear_seek_preview()
         self._resume_pending = True
         self._first_frame_ready = False
         self._cues = []
@@ -1716,5 +1990,10 @@ class PlayerWindow(QDialog):
         except Exception:  # noqa: BLE001
             pass
         self._resume_timer.stop()
+        self._preview_closed = True
+        self._preview_debounce.stop()
+        self._preview_popup.hide()
+        self._preview_popup.deleteLater()
+        self._preview_executor.shutdown(wait=False, cancel_futures=True)
         self.player.stop()
         event.accept()
