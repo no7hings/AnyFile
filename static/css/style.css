@@ -1886,23 +1886,27 @@ code.inline {
 
 /* 滚动条 */
 ::-webkit-scrollbar {
-  width: 12px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--bg);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  min-height: 42px;
-  background: rgba(184, 169, 221, 0.58);
-  border-radius: 6px;
-  border: 2px solid var(--bg);
+  min-height: 24px;
+  background: #3f3f3f;
+  border-radius: 3px;
+  border: 0;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--accent-line);
+  background: #505050;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 /* ---------------------------------------------------------------- 响应式 */
