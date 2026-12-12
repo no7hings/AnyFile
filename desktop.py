@@ -4940,14 +4940,18 @@ class AnyFileWindow(QMainWindow):
         self.statusBar().showMessage("已新建标签", 2500)
 
     def delete_tag(self, tag: dict) -> None:
-        answer = QMessageBox.question(
-            self,
-            "删除标签",
-            f"确定删除标签「{tag.get('name', '')}」吗？",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("删除标签")
+        dialog.setIcon(QMessageBox.Warning)
+        dialog.setText(f"确定删除标签「{tag.get('name', '')}」吗？")
+        dialog.setInformativeText(
+            "标签会从所有文件上移除，但不会删除、移动或修改任何文件。"
         )
-        if answer != QMessageBox.Yes:
+        delete_button = dialog.addButton("删除标签", QMessageBox.DestructiveRole)
+        cancel_button = dialog.addButton("取消", QMessageBox.RejectRole)
+        dialog.setDefaultButton(cancel_button)
+        dialog.exec()
+        if dialog.clickedButton() is not delete_button:
             return
         try:
             request = urllib.request.Request(
