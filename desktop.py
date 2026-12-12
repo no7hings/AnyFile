@@ -5057,12 +5057,12 @@ class AnyFileWindow(QMainWindow):
         self.status_root = QLabel(str(self.root))
         self.status_info = QLabel("加载中…")
         bar = self.statusBar()
-        # 资源目录和文件统计已在顶部/底部分页栏展示，状态栏不再重复
+        # 底部状态栏会横跨整个窗口，把左右面板的分割线截断；统计信息已经由页面底部承载。
         self.status_root.hide()
         self.status_info.hide()
-        bar.showMessage(self.base_url, 6000)
-        # 比默认状态栏高 4px，视觉上更透气
-        bar.setMinimumHeight(bar.sizeHint().height() + 4)
+        bar.setSizeGripEnabled(False)
+        bar.setFixedHeight(0)
+        bar.hide()
 
     # ---------------------------------------------------------------- 状态同步
 
