@@ -1,8 +1,10 @@
 ﻿from __future__ import annotations
 
+import os
 import shutil
 import time
 import unittest
+import uuid
 import zipfile
 from pathlib import Path
 
@@ -12,11 +14,15 @@ from anyfile.documents import extract_document
 from anyfile.library import Library
 
 
+AGENT_ROOT = Path(__file__).resolve().parents[2] / ".agent"
+TEST_TMP_ROOT = AGENT_ROOT / "tests"
+
+
 class TempDirCase(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(__file__).resolve().parent / ".runtime"
-        shutil.rmtree(self.tmp, ignore_errors=True)
-        self.tmp.mkdir(parents=True)
+        TEST_TMP_ROOT.mkdir(parents=True, exist_ok=True)
+        self.tmp = TEST_TMP_ROOT / f"anyfile-tests-{os.getpid()}-{uuid.uuid4().hex[:10]}"
+        self.tmp.mkdir()
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)

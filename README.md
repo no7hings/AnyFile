@@ -206,15 +206,18 @@ SQLite 文件：`<data_dir>/anyfile.db`，WAL 模式，schema `user_version = 6`
 
 ```powershell
 cd D:\WORKSPACE\AgentProject\AnyFile
+$env:PYTHONPYCACHEPREFIX='D:\WORKSPACE\AgentProject\.agent\pycache'
 .\python\python.exe -m compileall -q app.py desktop.py anyfile
-.\python\python.exe -m unittest discover -s tests -v
+.\python\python.exe -B -m unittest discover -s tests -v
 ```
+
+测试和截图等临时文件统一放在 `D:\WORKSPACE\AgentProject\.agent`，不要写进项目目录。
 
 启动独立测试服务（不要占用户正在用的 8848）：
 
 ```powershell
 $env:ANYFILE_TESTING='1'
-$env:ANYFILE_DATA='D:\WORKSPACE\AgentProject\AnyFile\.tmp-dev'
+$env:ANYFILE_DATA='D:\WORKSPACE\AgentProject\.agent\dev-data'
 $env:PYTHONIOENCODING='utf-8'
 .\python\python.exe app.py --port 8911 --root '资源文件夹'
 ```
@@ -222,8 +225,8 @@ $env:PYTHONIOENCODING='utf-8'
 桌面端截图（内置了常用模式）：
 
 ```powershell
-.\python\python.exe desktop.py --port 8912 --root '资源文件夹' --screenshot .tmp-shot.png --screenshot-mode grid
-.\python\python.exe desktop.py --port 8912 --root '资源文件夹' --screenshot .tmp-player.png --screenshot-mode video
+.\python\python.exe desktop.py --port 8912 --root '资源文件夹' --screenshot ..\.agent\shot.png --screenshot-mode grid
+.\python\python.exe desktop.py --port 8912 --root '资源文件夹' --screenshot ..\.agent\player.png --screenshot-mode video
 ```
 
 - `--screenshot-mode` 可选：`grid`、`video`、`image`、`audio`、`file`、`selected`、`settings`、`muted`、`detailmenu`、`sortmenu`、`pagemenu`、`selectall`。
@@ -238,7 +241,7 @@ $env:PYTHONIOENCODING='utf-8'
 - 图片查看器在纯软件渲染下仍受图片本身尺寸影响；优先保持 1600px 预览、1× 无 transform、无全屏 blur，不要重新引入大面积实时滤镜。
 - 当前有 `tests/` 下的后端安全/文档/去重回归测试，但还没有自动化 UI 测试；UI 仍依赖临时服务 + `desktop.py --screenshot` + 手动交互。新增核心逻辑时优先补纯函数测试。
 - 分类切换的“按下锁定 + 连续两次确认”逻辑比较敏感，修改 `_apply_state()` 时跑一次“慢速按下→松开”“顶部标签切换”“程序化 setMode”三种场景。
-- `data/` 只是旧版迁移来源，不再是活动数据目录；不要往里面写测试数据，测试统一用 `.tmp-*`，并同时设置 `ANYFILE_TESTING=1`、`ANYFILE_DATA` 隔离。
+- `data/` 只是旧版迁移来源，不再是活动数据目录；不要往里面写测试数据，测试统一放在 `D:\WORKSPACE\AgentProject\.agent`，并同时设置 `ANYFILE_TESTING=1`、`ANYFILE_DATA` 隔离。
 
 ## 资源目录设置
 
