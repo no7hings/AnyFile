@@ -4599,6 +4599,8 @@ class AnyFileWindow(QMainWindow):
         self._last_play_nonce = None
         self._last_settings_nonce = None
         self._settings_open = False
+        self._pending_space_id: str | None = None
+        self._pending_space_at = 0.0
         self._players: list[PlayerWindow] = []
         self._root_count = 0
         self._muted = False
@@ -4894,7 +4896,10 @@ class AnyFileWindow(QMainWindow):
         except Exception as exc:  # noqa: BLE001
             QMessageBox.warning(self, "切换空间失败", str(exc))
             return
-        self._set_space_name(str(data.get("active_name") or "默认空间"))
+        active_name = str(data.get("active_name") or "默认空间")
+        self._set_space_name(active_name)
+        self._pending_space_id = str(space_id)
+        self._pending_space_at = time.monotonic()
         self._active_tag_ids.clear()
         self._category_revision = None
         self._tag_revision = None
@@ -4907,7 +4912,13 @@ class AnyFileWindow(QMainWindow):
             self.detail.clear()
         self._rebuild_categories()
         self._rebuild_tags()
-        self.run_js("window.anyfile && window.anyfile.reloadSpace()")
+        self.run_js(
+            "window.anyfile && window.anyfile.reloadSpace("
+            + json.dumps(str(space_id))
+            + ", "
+            + json.dumps(active_name)
+            + ")"
+        )
         self._notify(f"已切换到空间：{self._space_name}")
 
     def create_space_dialog(self) -> None:
@@ -6033,6 +6044,17 @@ class AnyFileWindow(QMainWindow):
             state = json.loads(payload)
         except (TypeError, ValueError):
             return
+
+        pending_space = self._pending_space_id
+        if pending_space:
+            state_space = str(state.get("spaceId") or "")
+            if state_space == pending_space:
+                self._pending_space_id = None
+            elif time.monotonic() - self._pending_space_at < 6.0:
+                # 空间切换后页面还会回传一次旧空间状态，整包忽略，避免闪回旧空间。
+                return
+            else:
+                self._pending_space_id = None
 
         revision = state.get("revision")
         if isinstance(revision, (int, float)):

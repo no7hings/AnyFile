@@ -411,8 +411,24 @@ createApp({
       },
       toggleTag: (id, checked) => this.toggleTag(id, checked),
       setNote: (id, note) => this.setNote(id, note),
-      reloadSpace: async () => {
+      reloadSpace: async (spaceId = "", spaceName = "") => {
         if (this.current) this.close();
+        if (spaceId) this.activeSpaceId = String(spaceId);
+        if (spaceName) this.activeSpaceName = String(spaceName);
+        this.loading = true;
+        this.items = [];
+        this.roots = [];
+        this.library = {
+          root: "",
+          exists: true,
+          count: 0,
+          total_size: 0,
+          scanned_at: "",
+        };
+        this.categoryTree = [];
+        this.customCategories = [];
+        this.tags = [];
+        this.quickViews = [];
         this.mode = "all";
         this.tagFilters = [];
         this.query = "";
@@ -428,6 +444,7 @@ createApp({
         this.categoryRevision = "";
         this.tagRevision = "";
         document.body.classList.remove("no-scroll");
+        this.publishState();
         await this.loadSpaces();
         await this.loadCategories();
         await this.loadTags();
