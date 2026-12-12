@@ -35,6 +35,8 @@ from .pinyin import pinyin_index
 from .config import data_dir, ensure_data_dir
 
 # 本项目自身的运行时目录，即使把资源根目录指到项目根也跳过
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+
 PRIVATE_DIRS = {
     (BASE_DIR / "python").resolve(),
     (BASE_DIR / "static").resolve(),
@@ -882,7 +884,7 @@ class Library:
         try:
             proc = subprocess.run(
                 cmd, capture_output=True, timeout=25, text=True,
-                encoding="utf-8", errors="replace",
+                encoding="utf-8", errors="replace", creationflags=_NO_WINDOW,
             )
         except (OSError, subprocess.SubprocessError):
             return {}
@@ -964,6 +966,7 @@ class Library:
                     ],
                     capture_output=True,
                     timeout=30,
+                    creationflags=_NO_WINDOW,
                 )
                 if tmp.is_file() and tmp.stat().st_size > 0:
                     tmp.replace(target)
@@ -1074,7 +1077,7 @@ class Library:
             "-q:v", "4", "-y", str(target),
         ]
         try:
-            subprocess.run(cmd, capture_output=True, timeout=45)
+            subprocess.run(cmd, capture_output=True, timeout=45, creationflags=_NO_WINDOW)
         except (OSError, subprocess.SubprocessError):
             return False
         try:
@@ -1144,6 +1147,7 @@ class Library:
                         [str(executable), str(path)],
                         env=_clean_launch_env(),
                         cwd=str(path.parent),
+                        creationflags=_NO_WINDOW,
                     )
                     return True
             except OSError:

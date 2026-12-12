@@ -27,6 +27,12 @@ from pathlib import Path
 os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-gpu")
 os.environ.setdefault("QT_OPENGL", "software")
 
+# pythonw.exe 没有控制台：把 stdout/stderr 指向空设备，避免 print 和 Werkzeug 日志报错。
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
 try:
     from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, QUrl
     from PySide6.QtGui import (

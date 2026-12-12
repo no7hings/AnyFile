@@ -4,9 +4,9 @@ cd /d "%~dp0"
 
 title AnyFile
 
-if not exist "python\python.exe" (
+if not exist "python\pythonw.exe" (
     echo.
-    echo [AnyFile] python\python.exe not found.
+    echo [AnyFile] python\pythonw.exe not found.
     echo Please keep the project folder complete.
     echo.
     pause
@@ -22,7 +22,8 @@ if not exist "AnyFile.vbs" (
     exit /b 1
 )
 
-cscript //nologo "%~dp0AnyFile.vbs" %*
+wscript.exe //nologo "%~dp0AnyFile.vbs" %*
+if not errorlevel 1 exit /b 0
 if errorlevel 1 (
     echo.
     echo AnyFile failed to start. See the message above.

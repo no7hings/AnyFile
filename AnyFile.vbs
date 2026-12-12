@@ -2,7 +2,7 @@ Option Explicit
 Dim shell, fso, baseDir, pythonExe, scriptPath, args, i, item, commandArgs
 Set fso = CreateObject("Scripting.FileSystemObject")
 baseDir = fso.GetParentFolderName(WScript.ScriptFullName)
-pythonExe = baseDir & "\python\python.exe"
+pythonExe = baseDir & "\python\pythonw.exe"
 scriptPath = baseDir & "\desktop.py"
 
 commandArgs = """" & scriptPath & """"
