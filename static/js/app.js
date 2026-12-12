@@ -114,6 +114,7 @@ createApp({
       _uiCommandTimer: null,
       _uiCommandBusy: false,
       savedSelectedId: "",
+      selectionAnchorId: "",
       selectedIds: [],
       selected: null,
       current: null,
@@ -980,7 +981,20 @@ createApp({
     select(item, event) {
       if (!item || !item.id) return;
       const toggle = Boolean(event && (event.ctrlKey || event.metaKey));
-      if (toggle) {
+      const range = Boolean(event && event.shiftKey);
+      if (range) {
+        const ordered = this.visible.map((entry) => entry.id);
+        const anchorIndex = ordered.indexOf(this.selectionAnchorId);
+        const targetIndex = ordered.indexOf(item.id);
+        if (anchorIndex >= 0 && targetIndex >= 0) {
+          const start = Math.min(anchorIndex, targetIndex);
+          const end = Math.max(anchorIndex, targetIndex);
+          this.selectedIds = ordered.slice(start, end + 1);
+        } else {
+          this.selectedIds = [item.id];
+          this.selectionAnchorId = item.id;
+        }
+      } else if (toggle) {
         const ids = new Set(this.selectedIds);
         if (ids.has(item.id)) {
           ids.delete(item.id);
@@ -988,8 +1002,10 @@ createApp({
           ids.add(item.id);
         }
         this.selectedIds = [...ids];
+        this.selectionAnchorId = item.id;
       } else {
         this.selectedIds = [item.id];
+        this.selectionAnchorId = item.id;
       }
       this.selected =
         this.selectedIds.length === 1
@@ -1015,6 +1031,7 @@ createApp({
     open(item, fromDoubleClick = false) {
       if (!item || !item.id) return;
       this.selectedIds = [item.id];
+      this.selectionAnchorId = item.id;
       this.selected = item;
       if (fromDoubleClick && this.doubleClickDefault) {
         this.openWithDefault(item);
