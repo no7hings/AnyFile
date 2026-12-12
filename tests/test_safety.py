@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 
 import shutil
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -99,6 +100,34 @@ class DedupeTests(TempDirCase):
 
 
 class DatabaseHistoryTests(TempDirCase):
+    def test_transaction_rolls_back_all_writes(self) -> None:
+        db = Database(self.tmp / "transaction.sqlite")
+        try:
+            with self.assertRaises(RuntimeError):
+                with db.transaction():
+                    db.add_tag("RollbackTag")
+                    db.add_tag_group("RollbackGroup")
+                    raise RuntimeError("force rollback")
+            self.assertEqual(db.tags(), [])
+            self.assertEqual(db.tag_groups(), [])
+        finally:
+            db._conn.close()
+
+    def test_stale_ui_command_is_expired(self) -> None:
+        db = Database(self.tmp / "commands.sqlite")
+        try:
+            command_id = db.enqueue_ui_command("refresh", {})
+            self.assertEqual(db.claim_ui_command()["id"], command_id)
+            with db._lock, db._conn:
+                db._conn.execute(
+                    "UPDATE ui_commands SET updated_at = ? WHERE id = ?",
+                    (time.time() - 60, command_id),
+                )
+            self.assertIsNone(db.claim_ui_command())
+            self.assertEqual(db.ui_command_status(command_id)["status"], "error")
+        finally:
+            db._conn.close()
+
     def test_prune_history_keeps_recent_rows(self) -> None:
         db = Database(self.tmp / "db.sqlite")
         try:

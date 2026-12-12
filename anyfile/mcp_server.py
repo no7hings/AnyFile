@@ -28,6 +28,10 @@ MAX_OPERATIONS = 50
 MAX_FILES_PER_OPERATION = 1000
 
 
+class _BatchRollback(Exception):
+    pass
+
+
 TOOLS: list[dict] = [
     {
         "name": "overview",
@@ -677,95 +681,106 @@ class Organizer:
                 ],
             }
         results = []
-        for index, operation in enumerate(operations):
-            action = operation.get("action")
-            result: dict[str, Any] = {"index": index, "action": action, "ok": True}
-            try:
-                if action == "create_category":
-                    parent_id = operation.get("parent_id")
-                    category_id = self.library.db.add_category_node(
-                        int(parent_id) if parent_id is not None else None,
-                        str(operation.get("name") or "").strip(),
-                        _normalize_extensions(operation.get("extensions")),
-                        bool(operation.get("is_group")),
-                    )
-                    result["id"] = category_id
-                elif action == "update_category":
-                    self.library.db.update_category_node(
-                        int(operation["id"]),
-                        str(operation["name"]).strip() if operation.get("name") else None,
-                        _normalize_extensions(operation["extensions"])
-                        if "extensions" in operation
-                        else None,
-                    )
-                elif action == "move_category":
-                    parent_id = operation.get("parent_id")
-                    if not self.library.db.move_category_node(
-                        int(operation["id"]),
-                        int(parent_id) if parent_id is not None else None,
-                    ):
-                        raise ValueError("无法移动分类：目标必须是分组，且不能移动到自身或子级")
-                elif action == "delete_category":
-                    self.library.db.delete_category_node(int(operation["id"]))
-                elif action == "create_tag":
-                    group_value = operation.get("group_id")
-                    group_id = (
-                        int(group_value) if group_value not in (None, "") else None
-                    )
-                    result["id"] = self.library.db.add_tag(
-                        str(operation.get("name")).strip(), group_id
-                    )
-                elif action == "rename_tag":
-                    self.library.db.rename_tag(int(operation["id"]), str(operation.get("name")).strip())
-                elif action == "move_tag":
-                    group_value = operation.get("group_id")
-                    group_id = (
-                        int(group_value) if group_value not in (None, "") else None
-                    )
-                    if not self.library.db.set_tag_group(int(operation["id"]), group_id):
-                        raise ValueError("无法移动标签：标签或分组不存在")
-                elif action == "delete_tag":
-                    self.library.db.delete_tag(int(operation["id"]))
-                elif action == "create_tag_group":
-                    result["id"] = self.library.db.add_tag_group(
-                        str(operation.get("name")).strip()
-                    )
-                elif action == "rename_tag_group":
-                    if not self.library.db.rename_tag_group(
-                        int(operation["id"]), str(operation.get("name")).strip()
-                    ):
-                        raise ValueError("标签分组不存在")
-                elif action == "delete_tag_group":
-                    if not self.library.db.delete_tag_group(int(operation["id"])):
-                        raise ValueError("标签分组不存在")
-                elif action == "assign_category":
-                    category_id = int(operation["category_id"])
-                    assign = bool(operation.get("assign", True))
-                    updated = 0
-                    for file_id in operation.get("file_ids") or []:
-                        if assign:
-                            if self.library.db.add_file_to_category(category_id, str(file_id)):
-                                updated += 1
-                        else:
-                            self.library.db.remove_file_from_category(category_id, str(file_id))
-                            updated += 1
-                    result["count"] = updated
-                elif action == "assign_tag":
-                    tag_id = int(operation["tag_id"])
-                    assign = bool(operation.get("assign", True))
-                    updated = 0
-                    for file_id in operation.get("file_ids") or []:
-                        if assign:
-                            if self.library.db.add_file_tag(str(file_id), tag_id):
-                                updated += 1
-                        else:
-                            self.library.db.remove_file_tag(str(file_id), tag_id)
-                            updated += 1
-                    result["count"] = updated
-            except Exception as exc:  # noqa: BLE001
-                result["ok"] = False
-                result["error"] = str(exc)
-            results.append(result)
+        try:
+            with self.library.db.transaction():
+                for index, operation in enumerate(operations):
+                    action = operation.get("action")
+                    result: dict[str, Any] = {"index": index, "action": action, "ok": True}
+                    try:
+                        if action == "create_category":
+                            parent_id = operation.get("parent_id")
+                            category_id = self.library.db.add_category_node(
+                                int(parent_id) if parent_id is not None else None,
+                                str(operation.get("name") or "").strip(),
+                                _normalize_extensions(operation.get("extensions")),
+                                bool(operation.get("is_group")),
+                            )
+                            result["id"] = category_id
+                        elif action == "update_category":
+                            self.library.db.update_category_node(
+                                int(operation["id"]),
+                                str(operation["name"]).strip() if operation.get("name") else None,
+                                _normalize_extensions(operation["extensions"])
+                                if "extensions" in operation
+                                else None,
+                            )
+                        elif action == "move_category":
+                            parent_id = operation.get("parent_id")
+                            if not self.library.db.move_category_node(
+                                int(operation["id"]),
+                                int(parent_id) if parent_id is not None else None,
+                            ):
+                                raise ValueError("无法移动分类：目标必须是分组，且不能移动到自身或子级")
+                        elif action == "delete_category":
+                            self.library.db.delete_category_node(int(operation["id"]))
+                        elif action == "create_tag":
+                            group_value = operation.get("group_id")
+                            group_id = (
+                                int(group_value) if group_value not in (None, "") else None
+                            )
+                            result["id"] = self.library.db.add_tag(
+                                str(operation.get("name")).strip(), group_id
+                            )
+                        elif action == "rename_tag":
+                            self.library.db.rename_tag(int(operation["id"]), str(operation.get("name")).strip())
+                        elif action == "move_tag":
+                            group_value = operation.get("group_id")
+                            group_id = (
+                                int(group_value) if group_value not in (None, "") else None
+                            )
+                            if not self.library.db.set_tag_group(int(operation["id"]), group_id):
+                                raise ValueError("无法移动标签：标签或分组不存在")
+                        elif action == "delete_tag":
+                            self.library.db.delete_tag(int(operation["id"]))
+                        elif action == "create_tag_group":
+                            result["id"] = self.library.db.add_tag_group(
+                                str(operation.get("name")).strip()
+                            )
+                        elif action == "rename_tag_group":
+                            if not self.library.db.rename_tag_group(
+                                int(operation["id"]), str(operation.get("name")).strip()
+                            ):
+                                raise ValueError("标签分组不存在")
+                        elif action == "delete_tag_group":
+                            if not self.library.db.delete_tag_group(int(operation["id"])):
+                                raise ValueError("标签分组不存在")
+                        elif action == "assign_category":
+                            category_id = int(operation["category_id"])
+                            assign = bool(operation.get("assign", True))
+                            updated = 0
+                            for file_id in operation.get("file_ids") or []:
+                                if assign:
+                                    if self.library.db.add_file_to_category(category_id, str(file_id)):
+                                        updated += 1
+                                else:
+                                    self.library.db.remove_file_from_category(category_id, str(file_id))
+                                    updated += 1
+                            result["count"] = updated
+                        elif action == "assign_tag":
+                            tag_id = int(operation["tag_id"])
+                            assign = bool(operation.get("assign", True))
+                            updated = 0
+                            for file_id in operation.get("file_ids") or []:
+                                if assign:
+                                    if self.library.db.add_file_tag(str(file_id), tag_id):
+                                        updated += 1
+                                else:
+                                    self.library.db.remove_file_tag(str(file_id), tag_id)
+                                    updated += 1
+                            result["count"] = updated
+                    except Exception as exc:  # noqa: BLE001
+                        result["ok"] = False
+                        result["error"] = str(exc)
+                    results.append(result)
+                if not all(result["ok"] for result in results):
+                    raise _BatchRollback
+        except _BatchRollback:
+            return {
+                "ok": False,
+                "dry_run": False,
+                "rolled_back": True,
+                "results": results,
+            }
         return {"ok": all(result["ok"] for result in results), "dry_run": False, "results": results}
 
     def call(self, name: str, arguments: dict) -> dict:

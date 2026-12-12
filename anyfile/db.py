@@ -6,6 +6,7 @@ import json
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterable
 
@@ -109,6 +110,28 @@ PRAGMA user_version = 11;
 """
 
 
+class _TransactionConnection:
+    """在显式事务中屏蔽每个 DB 方法自己的 commit。"""
+
+    def __init__(self, connection: sqlite3.Connection):
+        self._connection = connection
+
+    def __getattr__(self, name):
+        return getattr(self._connection, name)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+    def commit(self) -> None:
+        return None
+
+    def rollback(self) -> None:
+        return None
+
+
 class Database:
     """单连接 + 线程锁，足够本地单用户场景使用。"""
 
@@ -116,9 +139,10 @@ class Database:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         had_database = self.path.is_file() and self.path.stat().st_size > 0
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=15)
         self._conn.row_factory = sqlite3.Row
+        self._in_transaction = False
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
@@ -189,6 +213,26 @@ class Database:
                 (cutoff,),
             )
 
+    @contextmanager
+    def transaction(self):
+        """把多个 DB 方法包成一个原子事务；事务期间其他线程会被阻塞。"""
+        with self._lock:
+            if self._in_transaction:
+                raise RuntimeError("不支持嵌套事务")
+            connection = self._conn
+            connection.execute("BEGIN IMMEDIATE")
+            self._conn = _TransactionConnection(connection)
+            self._in_transaction = True
+            try:
+                yield self
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+            finally:
+                self._in_transaction = False
+                self._conn = connection
+
     def enqueue_ui_command(self, action: str, args: dict) -> int:
         with self._lock, self._conn:
             cursor = self._conn.execute(
@@ -200,6 +244,16 @@ class Database:
 
     def claim_ui_command(self) -> dict | None:
         with self._lock, self._conn:
+            now = time.time()
+            self._conn.execute(
+                "UPDATE ui_commands SET status = 'error', result = ?, updated_at = ? "
+                "WHERE status = 'processing' AND updated_at < ?",
+                (
+                    json.dumps({"error": "页面长时间未响应"}, ensure_ascii=False),
+                    now,
+                    now - 30,
+                ),
+            )
             row = self._conn.execute(
                 "SELECT id, action, args FROM ui_commands "
                 "WHERE status = 'pending' ORDER BY id LIMIT 1"

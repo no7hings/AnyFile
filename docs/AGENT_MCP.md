@@ -70,7 +70,7 @@ DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `s
 | `delete_tag_group` | 删除标签分组，组内标签回到未分组 |
 | `assign_category` | 批量给文件添加/移除分类 |
 | `assign_tag` | 批量给文件添加/移除标签 |
-| `apply_operations` | 一次执行多个操作，支持 `dry_run` |
+| `apply_operations` | 一次执行多个操作，支持 `dry_run`；实际执行使用单事务，任一操作失败会整体回滚 |
 
 ## 推荐使用顺序
 
@@ -159,4 +159,5 @@ MCP 是“整理归档”的工具层，不是文件操作层：
 - 删除分类/标签只删除 AnyFile 的归档关系，不删除文件；
 - 所有分类/标签/备注/别名变更只写 SQLite，并自动递增 revision 让 UI 实时刷新；
 - 写库前有启动自动备份（`~/.any-file/backups/`），批量操作可先用 `dry_run` 预览；
+- `apply_operations` 实际执行使用单事务，任一操作失败会整体回滚，并在结果里返回 `rolled_back: true`；
 - MCP 与 Web 后端共用 `127.0.0.1` 本地监听，不额外监听公网。
