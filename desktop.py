@@ -4771,11 +4771,10 @@ class AnyFileWindow(QMainWindow):
                 section_chips = [
                     chip for chip in self.tag_chips if chip.get("section") is section
                 ]
-                # 没有标签的新分组保留为拖放目标；已有标签但全部为 0 时才隐藏。
-                visible = (
-                    show_empty
-                    or (section.group is not None and not section_chips)
-                    or any(chip.get("count", 0) > 0 for chip in section_chips)
+                # 只有确实有标签被显示时才显示分组；空分组也隐藏。
+                visible = any(
+                    show_empty or chip.get("count", 0) > 0
+                    for chip in section_chips
                 )
                 if section.isVisible() != visible:
                     section.setVisible(visible)
@@ -4891,10 +4890,24 @@ class AnyFileWindow(QMainWindow):
         name, ok = QInputDialog.getText(self, "新建标签", "标签名称：")
         if not ok or not name.strip():
             return
+        payload = {"name": name.strip()}
+        groups = self._fetch_tag_groups()
+        if groups:
+            options = ["未分组"] + [group.get("name", "") for group in groups]
+            choice, chosen = QInputDialog.getItem(
+                self, "新建标签", "标签分组：", options, 0, False
+            )
+            if not chosen:
+                return
+            if choice != "未分组":
+                for group in groups:
+                    if group.get("name") == choice:
+                        payload["group_id"] = group["id"]
+                        break
         try:
             request = urllib.request.Request(
                 f"{self.base_url}/api/tags",
-                data=json.dumps({"name": name.strip()}).encode("utf-8"),
+                data=json.dumps(payload).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
