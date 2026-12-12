@@ -75,6 +75,7 @@ createApp({
       tagFilters: [],
       roots: [],
       settingsOpen: false,
+      settingsRequest: null,
       settingsBusy: false,
       settingsError: "",
       newRoot: "",
@@ -1493,6 +1494,13 @@ createApp({
     },
 
     openSettings() {
+      if (window.__anyfileDesktop) {
+        this.settingsRequest = {
+          nonce: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        };
+        this.publishState();
+        return;
+      }
       this.settingsOpen = true;
       this.settingsError = "";
       this.loadRoots();
@@ -1858,6 +1866,7 @@ createApp({
           );
         })(),
         playRequest: this.playRequest,
+        settingsRequest: this.settingsRequest,
         error: this.error,
       };
     },

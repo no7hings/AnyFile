@@ -1715,10 +1715,6 @@ class PlayerWindow(QDialog):
         self._video_panning = False
         self._video_pan_start = QPoint()
         self._video_pan_origin = QPointF(0, 0)
-        self._video_zoom_timer = QTimer(self)
-        self._video_zoom_timer.setSingleShot(True)
-        self._video_zoom_timer.setInterval(24)
-        self._video_zoom_timer.timeout.connect(self._layout_video_surface)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -2655,10 +2651,6 @@ class PlayerWindow(QDialog):
         self._video_panning = False
         self._video_pan_start = QPoint()
         self._video_pan_origin = QPointF(0, 0)
-        self._video_zoom_timer = QTimer(self)
-        self._video_zoom_timer.setSingleShot(True)
-        self._video_zoom_timer.setInterval(24)
-        self._video_zoom_timer.timeout.connect(self._layout_video_surface)
         if autoplay:
             QTimer.singleShot(0, self._start_playback)
 
@@ -2858,8 +2850,6 @@ class PlayerWindow(QDialog):
             self.video_input.setGeometry(0, 0, stage_w, stage_h)
 
     def _reset_video_zoom(self) -> None:
-        if hasattr(self, "_video_zoom_timer"):
-            self._video_zoom_timer.stop()
         self._video_zoom = 1.0
         self._video_pan = QPointF(0, 0)
         self._video_panning = False
@@ -4367,6 +4357,8 @@ class AnyFileWindow(QMainWindow):
         self._pending_mode: str | None = None
         self._pending_at = 0.0
         self._last_play_nonce = None
+        self._last_settings_nonce = None
+        self._settings_open = False
         self._players: list[PlayerWindow] = []
         self._root_count = 0
         self._muted = False
@@ -5695,6 +5687,13 @@ class AnyFileWindow(QMainWindow):
             self._last_play_nonce = play.get("nonce")
             self._open_player(play)
 
+        settings_request = state.get("settingsRequest")
+        if settings_request and settings_request.get("nonce"):
+            nonce = settings_request.get("nonce")
+            if nonce != self._last_settings_nonce:
+                self._last_settings_nonce = nonce
+                QTimer.singleShot(0, self.open_settings)
+
         muted = bool(state.get("muted"))
         if muted != self._muted or (hasattr(self, "mute_action") and self.mute_action.isChecked() != muted):
             self._muted = muted
@@ -6028,8 +6027,14 @@ class AnyFileWindow(QMainWindow):
             QMessageBox.warning(self, "添加失败", data.get("error", "无法添加该目录"))
 
     def open_settings(self) -> None:
-        dialog = SettingsDialog(self)
-        dialog.exec()
+        if self._settings_open:
+            return
+        self._settings_open = True
+        try:
+            dialog = SettingsDialog(self)
+            dialog.exec()
+        finally:
+            self._settings_open = False
 
     def show_about(self) -> None:
         QMessageBox.about(
