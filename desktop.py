@@ -1208,8 +1208,7 @@ QToolButton#playerSpeed::menu-indicator { image: none; width: 0; height: 0; }
 QToolButton#playerMore { background: transparent; border: none; border-radius: 4px; padding: 4px; }
 QToolButton#playerMore:hover { background: rgba(255,255,255,0.08); color: #ffffff; }
 QToolButton#playerMore::menu-indicator { image: none; width: 0; height: 0; }
-QPushButton#playerCenterPlay { background: rgba(0,0,0,0.42); border: 1px solid rgba(255,255,255,0.22); border-radius: 29px; padding: 0; }
-QPushButton#playerCenterPlay:hover { background: rgba(184,169,221,0.32); border-color: rgba(184,169,221,0.6); }
+QPushButton#playerCenterPlay { background: transparent; border: none; padding: 0; }
 QSlider#playerSeek::groove:horizontal { height: 3px; background: #3a3a3a; border-radius: 1px; }
 QSlider#playerSeek::sub-page:horizontal { background: #b8a9dd; border-radius: 1px; }
 QSlider#playerSeek::handle:horizontal { width: 10px; height: 10px; margin: -4px 0; border-radius: 5px; background: #e9e1fa; }
@@ -1589,6 +1588,52 @@ class SeekSlider(QSlider):
             self.sliderMoved.emit(value)
 
 
+class CirclePlayButton(QPushButton):
+    """抗锯齿的圆形播放按钮，避免 QSS 圆角边框出现锯齿。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(58, 58)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setAttribute(Qt.WA_Hover, True)
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        super().enterEvent(event)
+        self.update()
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        super().leaveEvent(event)
+        self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        hovered = self.underMouse()
+        if hovered:
+            fill = QColor(184, 169, 221, 82)
+            border = QColor(184, 169, 221, 153)
+        else:
+            fill = QColor(0, 0, 0, 107)
+            border = QColor(255, 255, 255, 56)
+        if self.isDown():
+            fill = QColor(184, 169, 221, 128)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        painter.setPen(QPen(border, 1))
+        painter.setBrush(fill)
+        painter.drawEllipse(rect)
+        icon = self.icon()
+        if not icon.isNull():
+            icon.paint(
+                painter,
+                QRect(0, 0, self.width(), self.height()),
+                Qt.AlignCenter,
+                QIcon.Normal,
+                QIcon.Off,
+            )
+
+
 class PlayerWindow(QDialog):
     """桌面原生播放器：全屏、速度、音轨/字幕、画面比例、上下集。"""
 
@@ -1748,15 +1793,14 @@ class PlayerWindow(QDialog):
         self.video_input.setFocusPolicy(Qt.NoFocus)
         self.video_input.installEventFilter(self)
 
-        self.center_play = QPushButton(self.video_stage)
+        self.center_play = CirclePlayButton(self.video_stage)
         self.center_play.setObjectName("playerCenterPlay")
         self.center_play.setIcon(self._icon(QStyle.SP_MediaPlay, "#ffffff"))
         self.center_play.setIconSize(QSize(26, 26))
-        self.center_play.setFixedSize(58, 58)
-        self.center_play.setCursor(Qt.PointingHandCursor)
         self.center_play.setToolTip("播放")
         self.center_play.setFocusPolicy(Qt.NoFocus)
         self.center_play.clicked.connect(self.toggle)
+        self.center_play.installEventFilter(self)
         self.center_play.hide()
 
         self.playlist = QListWidget()
@@ -1780,6 +1824,7 @@ class PlayerWindow(QDialog):
         self.loading_overlay.hide()
 
         self.subtitle_overlay = QLabel(self.video_stage)
+        self.subtitle_overlay.installEventFilter(self)
         self.subtitle_overlay.setObjectName("playerSubtitle")
         self.subtitle_overlay.setAlignment(Qt.AlignHCenter | Qt.AlignBottom)
         self.subtitle_overlay.setWordWrap(True)
