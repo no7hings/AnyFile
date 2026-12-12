@@ -4303,10 +4303,6 @@ class AnyFileWindow(QMainWindow):
         self._timer = QTimer(self)
         self._timer.setInterval(450)
         self._timer.timeout.connect(self._poll_state)
-        self._dock_adapt_timer = QTimer(self)
-        self._dock_adapt_timer.setSingleShot(True)
-        self._dock_adapt_timer.setInterval(80)
-        self._dock_adapt_timer.timeout.connect(self._adapt_dock_widths)
         self._timer.start()
         QTimer.singleShot(900, self._prewarm_multimedia)
 
@@ -5882,25 +5878,6 @@ class AnyFileWindow(QMainWindow):
 
     def _settings(self) -> QSettings:
         return QSettings(str(self.data_root / "settings.ini"), QSettings.IniFormat)
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        if hasattr(self, "_dock_adapt_timer"):
-            self._dock_adapt_timer.start()
-
-    def _adapt_dock_widths(self) -> None:
-        if not hasattr(self, "detail_dock") or not hasattr(self, "sidebar_dock"):
-            return
-        if self.detail_dock.isFloating() or not self.detail_dock.isVisible():
-            return
-        total = max(1, self.width())
-        sidebar = self.sidebar_dock.width() if self.sidebar_dock.isVisible() else 0
-        target = int(total * 0.24)
-        target = max(265, min(430, target))
-        # 给中间资源区留出至少约 500px，避免详情把主内容挤没。
-        target = min(target, max(240, total - sidebar - 500))
-        if abs(self.detail_dock.width() - target) > 6:
-            self.resizeDocks([self.detail_dock], [target], Qt.Horizontal)
 
     def _save_sidebar_splitter(self, *_args) -> None:
         if not hasattr(self, "sidebar_splitter"):
