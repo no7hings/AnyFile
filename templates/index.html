@@ -224,59 +224,7 @@
       </article>
     </div>
 
-    <nav class="pager" v-if="!loading && !error && visible.length > 0">
-      <span>共 <strong>{{ items.length }}</strong> 个文件</span>
-      <span class="stat-sep"></span>
-      <span>总大小 <strong>{{ totalSizeText }}</strong></span>
-      <template v-if="mode !== 'all'">
-        <span class="stat-sep"></span>
-        <span>当前分类 <strong>{{ filteredCount }}</strong> 个</span>
-      </template>
-      <template v-if="activeTagFilters.length">
-        <span class="stat-sep"></span>
-        <span>标签合集 <strong>{{ activeTagFilters.length }}</strong> 项</span>
-      </template>
-      <template v-if="selectedCount > 1">
-        <span class="stat-sep"></span>
-        <span>已选择 <strong>{{ selectedCount }}</strong> 个</span>
-      </template>
-      <template v-if="library.scanned_at">
-        <span class="stat-sep"></span>
-        <span class="stats-time">扫描于 {{ timeOnly(library.scanned_at) }}</span>
-      </template>
-      <span class="spacer"></span>
-      <div class="page-select" ref="pageBox">
-        <button
-          class="page-select-trigger"
-          type="button"
-          :aria-expanded="pageMenuOpen"
-          aria-label="每页文件数量"
-          @click.stop="pageMenuOpen = !pageMenuOpen"
-        >
-          <span>每页</span>
-          <strong>{{ pageSizeLabel }}</strong>
-          <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"></use></svg>
-        </button>
-        <ul class="page-select-menu" v-if="pageMenuOpen">
-          <li v-for="option in pageSizeOptions" :key="option">
-            <button
-              type="button"
-              :class="{ active: pageSize === option }"
-              @click.stop="setPageSize(option)"
-            >{{ pageLabel(option) }}</button>
-          </li>
-        </ul>
-      </div>
-      <div class="pager-nav">
-        <span class="page-indicator">第 <strong>{{ page }}</strong> / <strong>{{ pageCount }}</strong> 页</span>
-        <button class="pager-btn" type="button" :disabled="page <= 1" title="上一页" aria-label="上一页" @click="goPage(page - 1)">
-          <svg class="icon"><use href="#i-chevron-left"></use></svg>
-        </button>
-        <button class="pager-btn" type="button" :disabled="page >= pageCount" title="下一页" aria-label="下一页" @click="goPage(page + 1)">
-          <svg class="icon"><use href="#i-chevron-right"></use></svg>
-        </button>
-      </div>
-    </nav>
+
 
     <section class="state" v-if="!loading && !error && visible.length === 0">
       <div class="state-icon">
@@ -309,6 +257,60 @@
       <button class="btn primary" type="button" @click="visibleRoots.length ? load(true) : openSettings()">{{ visibleRoots.length ? '重新扫描' : '打开设置' }}</button>
     </section>
   </main>
+
+  <nav class="pager" v-if="!loading && !error && visible.length > 0">
+    <span>共 <strong>{{ items.length }}</strong> 个文件</span>
+    <span class="stat-sep"></span>
+    <span>总大小 <strong>{{ totalSizeText }}</strong></span>
+    <template v-if="mode !== 'all'">
+      <span class="stat-sep"></span>
+      <span>当前分类 <strong>{{ filteredCount }}</strong> 个</span>
+    </template>
+    <template v-if="activeTagFilters.length">
+      <span class="stat-sep"></span>
+      <span>标签合集 <strong>{{ activeTagFilters.length }}</strong> 项</span>
+    </template>
+    <template v-if="selectedCount > 1">
+      <span class="stat-sep"></span>
+      <span>已选择 <strong>{{ selectedCount }}</strong> 个</span>
+    </template>
+    <template v-if="library.scanned_at">
+      <span class="stat-sep"></span>
+      <span class="stats-time">扫描于 {{ timeOnly(library.scanned_at) }}</span>
+    </template>
+    <span class="spacer"></span>
+    <div class="page-select" ref="pageBox">
+      <button
+        class="page-select-trigger"
+        type="button"
+        :aria-expanded="pageMenuOpen"
+        aria-label="每页文件数量"
+        @click.stop="pageMenuOpen = !pageMenuOpen"
+      >
+        <span>每页</span>
+        <strong>{{ pageSizeLabel }}</strong>
+        <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"></use></svg>
+      </button>
+      <ul class="page-select-menu" v-if="pageMenuOpen">
+        <li v-for="option in pageSizeOptions" :key="option">
+          <button
+            type="button"
+            :class="{ active: pageSize === option }"
+            @click.stop="setPageSize(option)"
+          >{{ pageLabel(option) }}</button>
+        </li>
+      </ul>
+    </div>
+    <div class="pager-nav">
+      <span class="page-indicator">第 <strong>{{ page }}</strong> / <strong>{{ pageCount }}</strong> 页</span>
+      <button class="pager-btn" type="button" :disabled="page <= 1" title="上一页" aria-label="上一页" @click="goPage(page - 1)">
+        <svg class="icon"><use href="#i-chevron-left"></use></svg>
+      </button>
+      <button class="pager-btn" type="button" :disabled="page >= pageCount" title="下一页" aria-label="下一页" @click="goPage(page + 1)">
+        <svg class="icon"><use href="#i-chevron-right"></use></svg>
+      </button>
+    </div>
+  </nav>
 
 
   <transition name="fade">

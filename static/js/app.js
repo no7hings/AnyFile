@@ -360,7 +360,10 @@ createApp({
     window.addEventListener("keydown", this.onKeydown);
     window.addEventListener("wheel", this.onWheel, { passive: false });
     window.addEventListener("pagehide", this.flushUiState);
-    window.addEventListener("scroll", this.scheduleSaveUiState, { passive: true });
+    this._scrollArea = document.querySelector(".content");
+    if (this._scrollArea) {
+      this._scrollArea.addEventListener("scroll", this.scheduleSaveUiState, { passive: true });
+    }
     document.addEventListener("click", this.onDocumentClick);
 
     // 桌面端（PySide6）通过这个桥接对象反向控制页面
@@ -435,7 +438,10 @@ createApp({
     window.removeEventListener("keydown", this.onKeydown);
     window.removeEventListener("wheel", this.onWheel);
     window.removeEventListener("pagehide", this.flushUiState);
-    window.removeEventListener("scroll", this.scheduleSaveUiState);
+    if (this._scrollArea) {
+      this._scrollArea.removeEventListener("scroll", this.scheduleSaveUiState);
+      this._scrollArea = null;
+    }
     document.removeEventListener("click", this.onDocumentClick);
     clearTimeout(this.uiTimer);
     clearTimeout(this._queryTimer);
@@ -612,7 +618,10 @@ createApp({
       if (this.rememberView) {
         this.page = Math.min(this.pageCount, Math.max(1, this.savedPage || 1));
         if (this.savedScrollY > 0) {
-          requestAnimationFrame(() => window.scrollTo(0, this.savedScrollY));
+          requestAnimationFrame(() => {
+            const area = document.querySelector(".content");
+            if (area) area.scrollTop = this.savedScrollY;
+          });
         }
       }
       if (!this.savedSelectedId) return;
@@ -650,7 +659,8 @@ createApp({
         state.mode = this.mode;
         state.page = this.page;
         state.selectedId = this.selectedIds.length === 1 ? this.selectedIds[0] : "";
-        state.scrollY = Math.round(window.scrollY || 0);
+        const area = document.querySelector(".content");
+        state.scrollY = Math.round((area ? area.scrollTop : 0) || 0);
       }
       try {
         await fetch("/api/ui-state", {
@@ -1490,7 +1500,8 @@ createApp({
 
     goPage(value) {
       this.page = Math.min(this.pageCount, Math.max(1, value));
-      window.scrollTo({ top: 0, behavior: "auto" });
+      const area = document.querySelector(".content");
+      if (area) area.scrollTo({ top: 0, behavior: "auto" });
     },
 
     setPageSize(size) {

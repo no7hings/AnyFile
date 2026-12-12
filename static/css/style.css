@@ -85,7 +85,7 @@ html[data-theme="light"] {
 
 html {
   color-scheme: dark;
-  overflow-y: scroll;
+  height: 100%;
 }
 
 html,
@@ -95,7 +95,8 @@ body {
 }
 
 body {
-  min-height: 100vh;
+  height: 100%;
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font-family: "Inter", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
@@ -110,6 +111,14 @@ body.no-scroll {
 ::selection {
   background: rgba(184, 169, 221, 0.32);
   color: var(--text-strong);
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
 }
 
 [v-cloak] {
@@ -146,9 +155,9 @@ svg {
 /* ---------------------------------------------------------------- 顶栏 */
 
 .topbar {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 40;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -638,9 +647,9 @@ html[data-theme="light"] .more-toggle:hover {
 /* ---------------------------------------------------------------- 分类导航 */
 
 .browse-head {
-  position: sticky;
-  top: 31px;
+  position: relative;
   z-index: 35;
+  flex: none;
   background: var(--bg);
 }
 
@@ -779,16 +788,17 @@ html[data-theme="light"] .more-toggle:hover {
 /* ---------------------------------------------------------------- 内容区 */
 
 .content {
-  padding: 18px var(--page-gutter) 64px;
-  min-height: 55vh;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 18px var(--page-gutter) 24px;
 }
 
 .pager {
-  position: fixed;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  position: relative;
   z-index: 30;
+  flex: none;
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
@@ -1955,7 +1965,7 @@ code.inline {
   }
 
   .content {
-    padding-bottom: 108px;
+    padding-bottom: 24px;
   }
 
   .sort span,
