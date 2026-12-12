@@ -4748,7 +4748,7 @@ class AnyFileWindow(QMainWindow):
         tag_header.addWidget(self.show_empty_tags)
         self.tag_add_button = QToolButton(self.tag_panel)
         self.tag_add_button.setObjectName("tagAdd")
-        self.tag_add_button.setText("＋")
+        self.tag_add_button.setText("⋯")
         self.tag_add_button.setToolTip("新建标签或标签分组")
         self.tag_add_button.setCursor(Qt.PointingHandCursor)
         self.tag_add_button.clicked.connect(self._show_tag_add_menu)
