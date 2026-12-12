@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS roots (
     path     TEXT UNIQUE NOT NULL,
     added_at REAL NOT NULL,
     hidden   INTEGER NOT NULL DEFAULT 0,
-    filter   TEXT NOT NULL DEFAULT '{}'
+    filter   TEXT NOT NULL DEFAULT '{}',
+    dedupe   INTEGER NOT NULL DEFAULT 0
 );
 """
 
@@ -98,7 +99,7 @@ CREATE TABLE IF NOT EXISTS ui_commands (
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
-PRAGMA user_version = 9;
+PRAGMA user_version = 10;
 """
 
 
@@ -343,19 +344,23 @@ class Database:
             self._conn.execute(
                 "ALTER TABLE roots ADD COLUMN filter TEXT NOT NULL DEFAULT '{}'"
             )
+        if "dedupe" not in columns:
+            self._conn.execute(
+                "ALTER TABLE roots ADD COLUMN dedupe INTEGER NOT NULL DEFAULT 0"
+            )
 
     def roots(self) -> list[dict]:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT id, path, added_at, hidden, filter FROM roots ORDER BY id"
+                "SELECT id, path, added_at, hidden, filter, dedupe FROM roots ORDER BY id"
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def add_root(self, path: str, filter_json: str = "{}") -> int:
+    def add_root(self, path: str, filter_json: str = "{}", dedupe: bool = False) -> int:
         with self._lock, self._conn:
             self._conn.execute(
-                "INSERT OR IGNORE INTO roots (path, added_at, filter) VALUES (?, ?, ?)",
-                (path, time.time(), filter_json),
+                "INSERT OR IGNORE INTO roots (path, added_at, filter, dedupe) VALUES (?, ?, ?, ?)",
+                (path, time.time(), filter_json, 1 if dedupe else 0),
             )
             row = self._conn.execute("SELECT id FROM roots WHERE path = ?", (path,)).fetchone()
         return int(row["id"])
@@ -392,6 +397,16 @@ class Database:
                 return False
             self._conn.execute(
                 "UPDATE roots SET filter = ? WHERE id = ?", (filter_json, root_id)
+            )
+        return True
+
+    def set_root_dedupe(self, root_id: int, dedupe: bool) -> bool:
+        with self._lock, self._conn:
+            row = self._conn.execute("SELECT id FROM roots WHERE id = ?", (root_id,)).fetchone()
+            if not row:
+                return False
+            self._conn.execute(
+                "UPDATE roots SET dedupe = ? WHERE id = ?", (1 if dedupe else 0, root_id)
             )
         return True
 

@@ -51,7 +51,7 @@ DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `s
 | `overview` | 基础分类、自定义分类树、标签及数量 |
 | `list_roots` | 列出资源目录 |
 | `add_root` | 添加本地资源目录（如 `F:\video\film`） |
-| `update_root` | 修改目录隐藏状态或扩展名白名单 |
+| `update_root` | 修改目录隐藏状态、扩展名白名单或内容去重 |
 | `remove_root` | 移除资源目录，不删除磁盘文件 |
 | `scan_library` | 扫描全部资源目录，大目录需要较长等待 |
 | `ui_action` | 模拟页面操作：切分类、标签筛选、选中/打开文件、搜索、排序、翻页、刷新 |
@@ -75,6 +75,15 @@ DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `s
 4. 先用 `apply_operations` + `dry_run=true` 校验计划；
 5. 再实际执行；
 6. AnyFile 页面约 1.2 秒内自动刷新分类树、标签和文件列表，无需手动刷新。
+
+### 目录去重
+
+```text
+update_root {"id": 3, "dedupe": true}
+scan_library {}
+```
+
+开启后，相同内容的文件在该目录只保留一条索引；未开启去重的目录仍保留自己的副本。所有副本所在目录都开启时只保留一份。原始文件不会被删除。
 
 ### 只把视频加入索引
 

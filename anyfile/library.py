@@ -223,6 +223,7 @@ class Library:
         self._scan_lock = threading.Lock()
         self._thumb_locks: dict[str, threading.Lock] = {}
         self._thumb_locks_guard = threading.Lock()
+        self._signature_cache: dict[tuple[str, int, float], str] = {}
 
         self._items: list[dict] = []
         self._index: dict[str, dict] = {}
@@ -485,6 +486,7 @@ class Library:
                 "exists": path.is_dir(),
                 "hidden": bool(row.get("hidden")),
                 "filter": self.normalize_root_filter(row.get("filter")),
+                "dedupe": bool(row.get("dedupe")),
             })
         return result
 
@@ -502,12 +504,22 @@ class Library:
         self.invalidate()
         return True
 
-    def add_root(self, path: Path, filter_value=None) -> dict:
+    def set_root_dedupe(self, root_id: int, dedupe: bool) -> bool:
+        if not self.db.set_root_dedupe(root_id, dedupe):
+            return False
+        self.invalidate()
+        return True
+
+    def add_root(self, path: Path, filter_value=None, dedupe: bool = False) -> dict:
         resolved = Path(path).expanduser().resolve()
         normalized = self.normalize_root_filter(filter_value)
-        root_id = self.db.add_root(str(resolved), json.dumps(normalized, ensure_ascii=False))
+        root_id = self.db.add_root(
+            str(resolved), json.dumps(normalized, ensure_ascii=False), dedupe
+        )
         if normalized:
             self.db.set_root_filter(root_id, json.dumps(normalized, ensure_ascii=False))
+        if dedupe:
+            self.db.set_root_dedupe(root_id, True)
         self.db.set_setting("roots_initialized", "1")
         self._roots = self.db.root_paths()
         self.invalidate()
@@ -564,6 +576,7 @@ class Library:
             if force:
                 self._roots = self.db.root_paths() or self._roots
             items = self._walk()
+            items = self._dedupe_items(items)
             # 先取旧索引快照，再同步：新文件不会带着空元数据被误判为“已缓存”
             cached_map = self.db.meta_map()
             hidden_roots = {
@@ -745,6 +758,67 @@ class Library:
 
         items.sort(key=lambda it: (it["folder"].lower(), it["name"].lower()))
         return items
+
+    def _content_signature(self, item: dict) -> str | None:
+        path = Path(item["path"])
+        size = int(item.get("size") or 0)
+        mtime = float(item.get("mtime") or 0)
+        key = (str(path), size, mtime)
+        cached = self._signature_cache.get(key)
+        if cached:
+            return cached
+        digest = hashlib.sha1()
+        digest.update(str(size).encode("ascii"))
+        try:
+            with path.open("rb") as handle:
+                if size <= 16 * 1024 * 1024:
+                    digest.update(handle.read())
+                else:
+                    digest.update(handle.read(1024 * 1024))
+                    handle.seek(max(0, size - 1024 * 1024))
+                    digest.update(handle.read(1024 * 1024))
+        except OSError:
+            return None
+        signature = digest.hexdigest()
+        self._signature_cache[key] = signature
+        return signature
+
+    def _dedupe_items(self, items: list[dict]) -> list[dict]:
+        dedupe_roots = {
+            str(row["path"]) for row in self.db.roots() if row.get("dedupe")
+        }
+        if not dedupe_roots:
+            return items
+        by_size: dict[int, list[dict]] = {}
+        for item in items:
+            by_size.setdefault(int(item.get("size") or 0), []).append(item)
+        drop_ids: set[str] = set()
+        for group in by_size.values():
+            if len(group) < 2:
+                continue
+            if not any(item.get("root") in dedupe_roots for item in group):
+                continue
+            by_signature: dict[str, list[dict]] = {}
+            for item in group:
+                signature = self._content_signature(item)
+                if signature is not None:
+                    by_signature.setdefault(signature, []).append(item)
+            for members in by_signature.values():
+                if len(members) < 2:
+                    continue
+                dedupe_members = [item for item in members if item.get("root") in dedupe_roots]
+                if not dedupe_members:
+                    continue
+                other_members = [item for item in members if item.get("root") not in dedupe_roots]
+                if other_members:
+                    # 非去重目录保留原索引，去重目录的副本全部让位
+                    drop_ids.update(item["id"] for item in dedupe_members)
+                else:
+                    # 全是去重目录时保留一份
+                    drop_ids.update(item["id"] for item in dedupe_members[1:])
+        if not drop_ids:
+            return items
+        return [item for item in items if item["id"] not in drop_ids]
 
     def _enter_dir(self, path: Path) -> bool:
         name = path.name

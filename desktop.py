@@ -3215,6 +3215,8 @@ class SettingsDialog(QDialog):
             if len(extensions) > 5:
                 preview += f" 等 {len(extensions)} 项"
             label += f"（仅 {preview}）"
+        if root.get("dedupe"):
+            label += "（去重）"
         return label
 
     def refresh_roots(self) -> None:
@@ -3754,6 +3756,20 @@ class RootCard(QFrame):
         self.filter_input.textChanged.connect(self._sync_kind_buttons)
         self._sync_kind_buttons()
 
+        dedupe_row = QHBoxLayout()
+        dedupe_label = QLabel("相同内容只保留一份")
+        dedupe_label.setObjectName("dockHint")
+        dedupe_row.addWidget(dedupe_label)
+        dedupe_row.addStretch(1)
+        self.dedupe = CapsuleSwitch()
+        self.dedupe.setToolTip("开启后，相同内容的文件只保留一条索引")
+        self.dedupe.blockSignals(True)
+        self.dedupe.setChecked(bool(self.root.get("dedupe")))
+        self.dedupe.blockSignals(False)
+        self.dedupe.toggled.connect(self._toggle_dedupe)
+        dedupe_row.addWidget(self.dedupe)
+        body.addLayout(dedupe_row)
+
         actions = QHBoxLayout()
         actions.setSpacing(6)
         self.status = QLabel("")
@@ -3818,6 +3834,26 @@ class RootCard(QFrame):
             if ext and ext not in result:
                 result.append(ext)
         return result
+
+    def _toggle_dedupe(self, checked: bool) -> None:
+        try:
+            request = urllib.request.Request(
+                f"{self.settings.window.base_url}/api/roots/{self.root.get('id')}",
+                data=json.dumps({"dedupe": bool(checked)}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="PUT",
+            )
+            urllib.request.urlopen(request, timeout=10).read()
+        except Exception as exc:  # noqa: BLE001
+            self.dedupe.blockSignals(True)
+            self.dedupe.setChecked(not checked)
+            self.dedupe.blockSignals(False)
+            QMessageBox.warning(self, "切换去重失败", str(exc))
+            return
+        self.root["dedupe"] = bool(checked)
+        self.path_label.setText(self._label())
+        self.status.setText("已开启去重，正在扫描" if checked else "已关闭去重，正在扫描")
+        self.settings.window.run_js("window.anyfile && window.anyfile.refresh()")
 
     def _save_filter(self) -> None:
         extensions = self._filter_values()

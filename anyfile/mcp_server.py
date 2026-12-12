@@ -53,6 +53,7 @@ TOOLS: list[dict] = [
                     "type": "object",
                     "description": "可选扩展名白名单，例如 {\"include_ext\": [\"mkv\", \"mp4\"]}",
                 },
+                "dedupe": {"type": "boolean", "description": "是否按文件内容去重"},
             },
             "required": ["path"],
         },
@@ -69,6 +70,7 @@ TOOLS: list[dict] = [
                     "type": "object",
                     "description": "例如 {\"include_ext\": [\"mkv\", \"mp4\"]}",
                 },
+                "dedupe": {"type": "boolean"},
             },
             "required": ["id"],
         },
@@ -322,7 +324,7 @@ class Organizer:
         path = Path(raw).expanduser()
         if not path.is_dir():
             raise ValueError(f"目录不存在或不可访问：{path}")
-        self.library.add_root(path, arguments.get("filter"))
+        self.library.add_root(path, arguments.get("filter"), bool(arguments.get("dedupe")))
         return {"ok": True, "path": str(path.resolve()), "roots": self.library.roots_payload()}
 
     def update_root(self, arguments: dict) -> dict:
@@ -337,6 +339,10 @@ class Organizer:
             changed = True
         if "filter" in arguments:
             if not self.library.set_root_filter(root_id, arguments.get("filter")):
+                raise ValueError(f"资源目录不存在：{root_id}")
+            changed = True
+        if isinstance(arguments.get("dedupe"), bool):
+            if not self.library.set_root_dedupe(root_id, arguments["dedupe"]):
                 raise ValueError(f"资源目录不存在：{root_id}")
             changed = True
         if not changed:
