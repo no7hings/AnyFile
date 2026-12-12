@@ -258,13 +258,68 @@ html[data-theme="light"] .more-toggle:hover {
   box-shadow: 0 0 0 3px rgba(184, 169, 221, 0.24);
 }
 
+.toolbar-shell {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
 .toolbar {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: 1;
-  flex-wrap: wrap;
+  min-width: 0;
+  flex-wrap: nowrap;
   justify-content: flex-start;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.toolbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.toolbar > * {
+  flex: none;
+}
+
+.toolbar-arrows {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.toolbar-arrow {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-2);
+}
+
+.toolbar-arrow .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.toolbar-arrow:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--accent-soft);
+}
+
+.toolbar-arrow:disabled {
+  opacity: 0.25;
+  cursor: default;
 }
 
 /* 搜索框 */
@@ -272,7 +327,8 @@ html[data-theme="light"] .more-toggle:hover {
   display: flex;
   align-items: center;
   gap: 7px;
-  width: clamp(200px, 26vw, 340px);
+  flex: none;
+  width: clamp(180px, 26vw, 340px);
   height: var(--control-h);
   padding: 0 6px 0 9px;
   background: var(--surface);
@@ -965,6 +1021,46 @@ html[data-theme="light"] .more-toggle:hover {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr));
   gap: var(--grid-gap);
+}
+
+.group-btn {
+  display: flex;
+  width: auto;
+  padding: 0 8px;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.group-btn .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.group-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 2px 3px;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 620;
+}
+
+.group-count {
+  color: var(--muted-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.file-list .group-head {
+  padding: 9px 16px 5px;
+  background: rgba(255, 255, 255, 0.018);
+}
+
+.file-list .group-head:first-child {
+  border-top: 0;
 }
 
 .view-switch {

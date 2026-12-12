@@ -93,6 +93,16 @@ createApp({
       queryInput: "",
       sort: "name",
       sortOpen: false,
+      groupBy: "none",
+      groupOpen: false,
+      toolbarOverflow: false,
+      toolbarCanLeft: false,
+      toolbarCanRight: false,
+      groupOptions: [
+        { value: "none", label: "不分组" },
+        { value: "name", label: "名称 A-Z" },
+        { value: "time", label: "修改时间" },
+      ],
       moreOpen: false,
       doubleClickDefault: false,
       rememberPlayback: true,
@@ -181,6 +191,51 @@ createApp({
       return (this.sortOptions.find((option) => option.value === this.sort) || this.sortOptions[0]).label;
     },
 
+    groupLabel() {
+      return (this.groupOptions.find((option) => option.value === this.groupBy) || this.groupOptions[0]).label;
+    },
+
+    renderEntries() {
+      if (this.loading) {
+        return this.skeletons.map((value, index) => ({
+          type: "item",
+          key: "skeleton-" + index,
+          item: value,
+        }));
+      }
+      if (this.groupBy === "none") {
+        return this.pagedVisible.map((item) => ({
+          type: "item",
+          key: item.id,
+          item,
+        }));
+      }
+      const groups = new Map();
+      for (const item of this.pagedVisible) {
+        const info = this.groupInfo(item);
+        if (!groups.has(info.key)) {
+          groups.set(info.key, { ...info, items: [] });
+        }
+        groups.get(info.key).items.push(item);
+      }
+      const ordered = [...groups.values()].sort(
+        (a, b) => a.order - b.order || collator.compare(a.label, b.label)
+      );
+      const entries = [];
+      for (const group of ordered) {
+        entries.push({
+          type: "header",
+          key: "group-" + group.key,
+          label: group.label,
+          count: group.items.length,
+        });
+        for (const item of group.items) {
+          entries.push({ type: "item", key: item.id, item });
+        }
+      }
+      return entries;
+    },
+
     counts() {
       const result = { all: this.items.length };
       for (const category of this.basicCategories) {
@@ -254,7 +309,15 @@ createApp({
         size: (a, b) => b.size - a.size,
         duration: (a, b) => (b.duration || 0) - (a.duration || 0) || collator.compare(a.name, b.name),
       };
-      return [...this.filtered].sort(comparators[this.sort] || comparators.name);
+      const list = [...this.filtered].sort(comparators[this.sort] || comparators.name);
+      if (this.groupBy === "name") {
+        list.sort(
+          (a, b) => collator.compare(a.name, b.name) || collator.compare(a.folder, b.folder)
+        );
+      } else if (this.groupBy === "time") {
+        list.sort((a, b) => (b.mtime || 0) - (a.mtime || 0) || collator.compare(a.name, b.name));
+      }
+      return list;
     },
 
     filteredCount() {
@@ -333,6 +396,13 @@ createApp({
       this.page = 1;
       this.scheduleSaveUiState();
     },
+    groupBy() {
+      this.page = 1;
+      this.scheduleSaveUiState();
+    },
+    viewMode() {
+      this.$nextTick(this.updateToolbarOverflow);
+    },
     query() {
       this.page = 1;
       this.pruneTagFilters();
@@ -381,6 +451,15 @@ createApp({
       this._scrollArea.addEventListener("scroll", this.scheduleSaveUiState, { passive: true });
     }
     document.addEventListener("click", this.onDocumentClick);
+    window.addEventListener("resize", this.updateToolbarOverflow);
+    this.$nextTick(() => {
+      this.updateToolbarOverflow();
+      const host = this.$refs.toolbar?.parentElement;
+      if (host && window.ResizeObserver) {
+        this._toolbarObserver = new ResizeObserver(() => this.updateToolbarOverflow());
+        this._toolbarObserver.observe(host);
+      }
+    });
 
     // 桌面端（PySide6）通过这个桥接对象反向控制页面
     window.anyfile = {
@@ -502,6 +581,11 @@ createApp({
     window.removeEventListener("keydown", this.onKeydown);
     window.removeEventListener("wheel", this.onWheel);
     window.removeEventListener("pagehide", this.flushUiState);
+    window.removeEventListener("resize", this.updateToolbarOverflow);
+    if (this._toolbarObserver) {
+      this._toolbarObserver.disconnect();
+      this._toolbarObserver = null;
+    }
     if (this._scrollArea) {
       this._scrollArea.removeEventListener("scroll", this.scheduleSaveUiState);
       this._scrollArea = null;
@@ -665,6 +749,9 @@ createApp({
         if (["name", "mtime", "size", "duration"].includes(state.sort)) {
           this.sort = state.sort;
         }
+        if (["none", "name", "time"].includes(state.groupBy)) {
+          this.groupBy = state.groupBy;
+        }
         const density = Number(state.density);
         if (density >= 180 && density <= 560) this.density = density;
         if (state.viewMode === "list" || state.viewMode === "grid") {
@@ -732,6 +819,7 @@ createApp({
     async saveUiState() {
       const state = {
         sort: this.sort,
+        groupBy: this.groupBy,
         viewMode: this.viewMode,
         spaceId: this.activeSpaceId,
         density: this.density,
@@ -1743,9 +1831,69 @@ createApp({
       this.sortOpen = false;
     },
 
+    chooseGroup(value) {
+      if (!["none", "name", "time"].includes(value)) return;
+      this.groupBy = value;
+      this.groupOpen = false;
+      this.page = 1;
+      this.scheduleSaveUiState();
+    },
+
+    updateToolbarOverflow() {
+      const el = this.$refs.toolbar;
+      if (!el) return;
+      const overflow = el.scrollWidth > el.clientWidth + 2;
+      this.toolbarOverflow = overflow;
+      if (!overflow && el.scrollLeft !== 0) el.scrollLeft = 0;
+      this.$nextTick(this.updateToolbarArrows);
+    },
+
+    updateToolbarArrows() {
+      const el = this.$refs.toolbar;
+      if (!el) {
+        this.toolbarCanLeft = false;
+        this.toolbarCanRight = false;
+        return;
+      }
+      this.toolbarCanLeft = el.scrollLeft > 2;
+      this.toolbarCanRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    },
+
+    scrollToolbar(direction) {
+      const el = this.$refs.toolbar;
+      if (!el) return;
+      const distance = Math.max(180, Math.round(el.clientWidth * 0.65));
+      el.scrollBy({ left: direction * distance, behavior: "smooth" });
+      window.setTimeout(this.updateToolbarArrows, 220);
+    },
+
+    groupInfo(item) {
+      if (this.groupBy === "time") {
+        const now = Date.now() / 1000;
+        const age = Math.max(0, now - (Number(item.mtime) || 0));
+        if (age <= 86400) return { key: "24h", label: "24 小时内", order: 0 };
+        if (age <= 3 * 86400) return { key: "3d", label: "3 天内", order: 1 };
+        if (age <= 7 * 86400) return { key: "7d", label: "7 天内", order: 2 };
+        if (age <= 30 * 86400) return { key: "30d", label: "30 天内", order: 3 };
+        return { key: "older", label: "更早", order: 4 };
+      }
+      const pinyin = String(item.pinyin || "").trim();
+      const base = pinyin || String(item.name || "");
+      const first = base.charAt(0).toUpperCase();
+      const label = /^[A-Z]$/.test(first) ? first : "#";
+      return {
+        key: label,
+        label,
+        order: label === "#" ? 999 : label.charCodeAt(0),
+      };
+    },
+
     onDocumentClick(event) {
       if (this.sortOpen && !this.$refs.sortBox?.contains(event.target)) {
         this.sortOpen = false;
+      }
+      if (this.groupOpen && !this.$refs.groupBox?.contains(event.target)) {
+        this.groupOpen = false;
       }
       if (this.pageMenuOpen && !this.$refs.pageBox?.contains(event.target)) {
         this.pageMenuOpen = false;
@@ -1773,6 +1921,10 @@ createApp({
         }
         if (this.sortOpen) {
           this.sortOpen = false;
+          return;
+        }
+        if (this.groupOpen) {
+          this.groupOpen = false;
           return;
         }
         if (this.settingsOpen) {

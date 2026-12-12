@@ -13,6 +13,7 @@
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M9 6.5v11l9-5.5z" fill="currentColor" stroke="none"></path></symbol>
   <symbol id="i-grid-view" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.4"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.4"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.4"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.4"></rect></symbol>
   <symbol id="i-list-view" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"></path><circle cx="5" cy="6.5" r="1.2" fill="currentColor" stroke="none"></circle><circle cx="5" cy="12" r="1.2" fill="currentColor" stroke="none"></circle><circle cx="5" cy="17.5" r="1.2" fill="currentColor" stroke="none"></circle></symbol>
+  <symbol id="i-group" viewBox="0 0 24 24"><path d="M4 5.5h16M4 11.5h6M14 11.5h6M4 17.5h6M14 17.5h6"></path></symbol>
   <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"></rect><path d="M10 9l5 3-5 3z" fill="currentColor" stroke="none"></path></symbol>
   <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"></rect><circle cx="8.5" cy="9.5" r="1.6"></circle><path d="M3.5 17l5-5 3.6 3.6 3.2-3.2 5.2 5.2"></path></symbol>
   <symbol id="i-audio" viewBox="0 0 24 24"><path d="M9 17.5V6.5l10-2v11"></path><circle cx="6.6" cy="17.6" r="2.6"></circle><circle cx="16.6" cy="15.4" r="2.6"></circle></symbol>
@@ -39,7 +40,8 @@
 <div id="app" v-cloak>
   <header class="topbar">
 
-    <div class="toolbar">
+    <div class="toolbar-shell">
+      <div class="toolbar" ref="toolbar" @scroll="updateToolbarArrows">
       <label class="search">
         <svg class="icon"><use href="#i-search"></use></svg>
         <input v-model.trim="queryInput" type="search" @input="queueQuery" placeholder="搜索文件名、文件夹或类型…" spellcheck="false" aria-label="搜索文件">
@@ -57,6 +59,22 @@
         <ul class="sort-menu" v-if="sortOpen">
           <li v-for="option in sortOptions" :key="option.value">
             <button type="button" :class="{ active: sort === option.value }" @click.stop="chooseSort(option.value)">
+              {{ option.label }}
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <div class="sort group" ref="groupBox">
+        <button class="icon-btn group-btn" :class="{ active: groupBy !== 'none' }" type="button"
+          :aria-expanded="groupOpen" :title="'分组：' + groupLabel" aria-label="分组方式"
+          @click.stop="groupOpen = !groupOpen">
+          <svg class="icon"><use href="#i-group"></use></svg>
+          <span>分组</span>
+        </button>
+        <ul class="sort-menu group-menu" v-if="groupOpen">
+          <li v-for="option in groupOptions" :key="option.value">
+            <button type="button" :class="{ active: groupBy === option.value }" @click.stop="chooseGroup(option.value)">
               {{ option.label }}
             </button>
           </li>
@@ -108,6 +126,16 @@
         <svg class="icon"><use href="#i-settings"></use></svg>
       </button>
 
+      </div>
+
+      <div class="toolbar-arrows" v-if="toolbarOverflow">
+        <button class="icon-btn toolbar-arrow" type="button" title="向左滚动" :disabled="!toolbarCanLeft" @click="scrollToolbar(-1)">
+          <svg class="icon"><use href="#i-chevron-left"></use></svg>
+        </button>
+        <button class="icon-btn toolbar-arrow" type="button" title="向右滚动" :disabled="!toolbarCanRight" @click="scrollToolbar(1)">
+          <svg class="icon"><use href="#i-chevron-right"></use></svg>
+        </button>
+      </div>
     </div>
 
     <div class="topbar-actions">
@@ -175,23 +203,27 @@
     </p>
 
     <div class="grid" :style="{ '--tile': density + 'px' }" v-if="viewMode === 'grid' && !error && (loading ? true : visible.length > 0)">
-      <article
-        v-for="item in (loading ? skeletons : pagedVisible)"
-        :key="loading ? item : item.id"
+      <template v-for="entry in renderEntries" :key="entry.key">
+        <div v-if="entry.type === 'header'" class="group-head">
+          <span>{{ entry.label }}</span>
+          <span class="group-count">{{ entry.count }} 个</span>
+        </div>
+        <article
+          v-else
         class="card"
-        :class="[loading ? 'skeleton' : 'kind-' + item.kind, { selected: selectedIds.includes(item.id) }]"
-        :style="loading ? null : { '--kind': kindColor(item.kind) }"
+        :class="[loading ? 'skeleton' : 'kind-' + entry.item.kind, { selected: selectedIds.includes(entry.item.id) }]"
+        :style="loading ? null : { '--kind': kindColor(entry.item.kind) }"
         :tabindex="loading ? -1 : 0"
-        :data-id="loading ? null : item.id"
+        :data-id="loading ? null : entry.item.id"
         :draggable="!loading"
         role="button"
-        :aria-label="loading ? '加载中' : '双击打开 ' + item.name"
-        :title="loading ? '' : '双击打开：' + item.name"
-        @click="!loading && select(item, $event)"
-        @dragstart="!loading && dragStart(item, $event)"
+        :aria-label="loading ? '加载中' : '双击打开 ' + entry.item.name"
+        :title="loading ? '' : '双击打开：' + entry.item.name"
+        @click="!loading && select(entry.item, $event)"
+        @dragstart="!loading && dragStart(entry.item, $event)"
         @dragend="dragEnd"
-        @dblclick="!loading && open(item, true)"
-        @keydown.enter.prevent="!loading && open(item)"
+        @dblclick="!loading && open(entry.item, true)"
+        @keydown.enter.prevent="!loading && open(entry.item)"
       >
         <template v-if="loading">
           <div class="thumb skeleton-block"></div>
@@ -202,58 +234,59 @@
         </template>
         <template v-else>
           <div class="thumb">
-            <template v-if="item.thumb">
+            <template v-if="entry.item.thumb">
               <img
-                v-if="!item.thumbFailed"
-                :src="item.thumb"
-                :alt="item.name"
+                v-if="!entry.item.thumbFailed"
+                :src="entry.item.thumb"
+                :alt="entry.item.name"
                 draggable="false"
                 loading="lazy"
                 decoding="async"
-                :class="{ loaded: item.thumbLoaded }"
-                @load="item.thumbLoaded = true"
-                @error="item.thumbFailed = true"
+                :class="{ loaded: entry.item.thumbLoaded }"
+                @load="entry.item.thumbLoaded = true"
+                @error="entry.item.thumbFailed = true"
               >
               <div class="thumb-fallback" v-else>
-                <svg class="icon"><use :href="'#i-' + item.kind"></use></svg>
-                <span>{{ item.ext.toUpperCase() }}</span>
+                <svg class="icon"><use :href="'#i-' + entry.item.kind"></use></svg>
+                <span>{{ entry.item.ext.toUpperCase() }}</span>
               </div>
             </template>
             <div class="thumb-icon" v-else>
-              <svg class="icon"><use :href="'#i-' + item.kind"></use></svg>
-              <span>{{ item.ext.toUpperCase() }}</span>
+              <svg class="icon"><use :href="'#i-' + entry.item.kind"></use></svg>
+              <span>{{ entry.item.ext.toUpperCase() }}</span>
             </div>
 
-            <span class="badge left" v-if="item.kind === 'video' && item.height">{{ item.height }}P</span>
-            <span class="badge left" v-else-if="item.kind === 'image' && item.width">{{ item.width }}×{{ item.height }}</span>
-            <span class="badge right" v-if="item.duration && item.kind !== 'image'">{{ fmtDuration(item.duration) }}</span>
+            <span class="badge left" v-if="entry.item.kind === 'video' && entry.item.height">{{ entry.item.height }}P</span>
+            <span class="badge left" v-else-if="entry.item.kind === 'image' && entry.item.width">{{ entry.item.width }}×{{ entry.item.height }}</span>
+            <span class="badge right" v-if="entry.item.duration && entry.item.kind !== 'image'">{{ fmtDuration(entry.item.duration) }}</span>
 
-            <span class="hover-action" v-if="item.kind === 'video'">
+            <span class="hover-action" v-if="entry.item.kind === 'video'">
               <button
                 class="play-hit"
                 type="button"
-                :aria-label="'播放 ' + item.name"
-                @click.stop="open(item)"
+                :aria-label="'播放 ' + entry.item.name"
+                @click.stop="open(entry.item)"
               >
                 <svg class="icon"><use href="#i-play"></use></svg>
               </button>
             </span>
-            <span class="hover-action" v-else-if="item.kind === 'image'">
+            <span class="hover-action" v-else-if="entry.item.kind === 'image'">
               <svg class="icon"><use href="#i-eye"></use></svg>
             </span>
           </div>
           <div class="meta">
-            <h3 :title="item.name">{{ item.name }}</h3>
+            <h3 :title="entry.item.name">{{ entry.item.name }}</h3>
             <p class="sub">
-              <span class="kind-tag">{{ item.kind_label }}</span>
+              <span class="kind-tag">{{ entry.item.kind_label }}</span>
               <span class="dot"></span>
-              <span class="size">{{ fmtSize(item.size) }}</span>
+              <span class="size">{{ fmtSize(entry.item.size) }}</span>
               <span class="dot"></span>
-              <span class="folder" :title="item.folder">{{ displayFolder(item) }}</span>
+              <span class="folder" :title="entry.item.folder">{{ displayFolder(entry.item) }}</span>
             </p>
           </div>
         </template>
       </article>
+      </template>
     </div>
 
 
@@ -270,64 +303,69 @@
       </template>
 
       <template v-else>
-        <article
-          v-for="item in pagedVisible"
-          :key="item.id"
+        <template v-for="entry in renderEntries" :key="entry.key">
+          <div v-if="entry.type === 'header'" class="group-head list-group-head">
+            <span>{{ entry.label }}</span>
+            <span class="group-count">{{ entry.count }} 个</span>
+          </div>
+          <article
+            v-else
           class="list-row"
-          :class="['kind-' + item.kind, { selected: selectedIds.includes(item.id) }]"
-          :style="{ '--kind': kindColor(item.kind) }"
+          :class="['kind-' + entry.item.kind, { selected: selectedIds.includes(entry.item.id) }]"
+          :style="{ '--kind': kindColor(entry.item.kind) }"
           :tabindex="0"
-          :data-id="item.id"
+          :data-id="entry.item.id"
           draggable="true"
           role="button"
-          :aria-label="'双击打开 ' + item.name"
-          :title="'双击打开：' + item.name"
-          @click="select(item, $event)"
-          @dragstart="dragStart(item, $event)"
+          :aria-label="'双击打开 ' + entry.item.name"
+          :title="'双击打开：' + entry.item.name"
+          @click="select(entry.item, $event)"
+          @dragstart="dragStart(entry.item, $event)"
           @dragend="dragEnd"
-          @dblclick="open(item, true)"
-          @keydown.enter.prevent="open(item)"
+          @dblclick="open(entry.item, true)"
+          @keydown.enter.prevent="open(entry.item)"
         >
           <div class="list-thumb">
             <img
-              v-if="item.thumb && !item.thumbFailed"
-              :src="item.thumb"
-              :alt="item.name"
+              v-if="entry.item.thumb && !entry.item.thumbFailed"
+              :src="entry.item.thumb"
+              :alt="entry.item.name"
               draggable="false"
               loading="lazy"
               decoding="async"
-              :class="{ loaded: item.thumbLoaded }"
-              @load="item.thumbLoaded = true"
-              @error="item.thumbFailed = true"
+              :class="{ loaded: entry.item.thumbLoaded }"
+              @load="entry.item.thumbLoaded = true"
+              @error="entry.item.thumbFailed = true"
             >
             <div class="list-thumb-fallback" v-else>
-              <svg class="icon"><use :href="'#i-' + item.kind"></use></svg>
+              <svg class="icon"><use :href="'#i-' + entry.item.kind"></use></svg>
             </div>
-            <span class="list-badge" v-if="item.duration && item.kind !== 'image'">{{ fmtDuration(item.duration) }}</span>
+            <span class="list-badge" v-if="entry.item.duration && entry.item.kind !== 'image'">{{ fmtDuration(entry.item.duration) }}</span>
             <button
-              v-if="item.kind === 'video'"
+              v-if="entry.item.kind === 'video'"
               class="list-play-hit"
               type="button"
-              :aria-label="'播放 ' + item.name"
-              @click.stop="open(item)"
+              :aria-label="'播放 ' + entry.item.name"
+              @click.stop="open(entry.item)"
             >
               <svg class="icon"><use href="#i-play"></use></svg>
             </button>
           </div>
 
           <div class="list-main">
-            <strong class="list-name" :title="item.name">{{ item.name }}</strong>
+            <strong class="list-name" :title="entry.item.name">{{ entry.item.name }}</strong>
             <div class="list-meta">
-              <span class="list-kind"><svg class="icon"><use :href="'#i-' + item.kind"></use></svg>{{ item.kind_label }}</span>
-              <span>{{ fmtSize(item.size) }}</span>
-              <span>修改 {{ item.mtime_text || '—' }}</span>
-              <span>创建 {{ item.ctime_text || '—' }}</span>
-              <span v-if="item.duration && item.kind !== 'image'">时长 {{ fmtDuration(item.duration) }}</span>
-              <span v-else-if="item.width">尺寸 {{ item.width }}×{{ item.height }}</span>
-              <span class="list-folder" :title="item.folder">{{ displayFolder(item) }}</span>
+              <span class="list-kind"><svg class="icon"><use :href="'#i-' + entry.item.kind"></use></svg>{{ entry.item.kind_label }}</span>
+              <span>{{ fmtSize(entry.item.size) }}</span>
+              <span>修改 {{ entry.item.mtime_text || '—' }}</span>
+              <span>创建 {{ entry.item.ctime_text || '—' }}</span>
+              <span v-if="entry.item.duration && entry.item.kind !== 'image'">时长 {{ fmtDuration(entry.item.duration) }}</span>
+              <span v-else-if="entry.item.width">尺寸 {{ entry.item.width }}×{{ entry.item.height }}</span>
+              <span class="list-folder" :title="entry.item.folder">{{ displayFolder(entry.item) }}</span>
             </div>
           </div>
         </article>
+        </template>
       </template>
     </div>
 
