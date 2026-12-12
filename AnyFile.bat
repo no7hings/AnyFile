@@ -1,5 +1,4 @@
 @echo off
-chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 
@@ -7,29 +6,26 @@ title AnyFile
 
 if not exist "python\python.exe" (
     echo.
-    echo [AnyFile] 没有找到内置 Python：python\python.exe
-    echo 请确认项目目录完整，不要单独移动 exe。
+    echo [AnyFile] python\python.exe not found.
+    echo Please keep the project folder complete.
     echo.
     pause
     exit /b 1
 )
 
-rem 当前机器的 QtWebEngine GPU 初始化会失败，默认走软件渲染。
-rem 显卡驱动正常的话，可以删掉下面两行启用硬件加速。
 if not defined QTWEBENGINE_CHROMIUM_FLAGS set QTWEBENGINE_CHROMIUM_FLAGS=--no-sandbox --disable-gpu
 if not defined QT_OPENGL set QT_OPENGL=software
 
 echo ============================================================
-echo   AnyFile · 本地文件工作台
-echo   正在启动桌面窗口（PySide6 + WebEngine）...
-echo   资源目录：%~dp0资源文件夹
-echo   关闭窗口即可退出。
+echo   AnyFile - local file workspace
+echo   Starting desktop (PySide6 + WebEngine)...
+echo   Close the window to exit.
 echo ============================================================
 echo.
 
 "python\python.exe" desktop.py %*
 if errorlevel 1 (
     echo.
-    echo AnyFile 运行出错，请把上面的信息发给开发者。
+    echo AnyFile failed to start. See the message above.
     pause
 )

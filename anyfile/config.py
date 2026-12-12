@@ -223,8 +223,9 @@ def data_dir() -> Path:
             raise OSError("目录不可写")
     except OSError as exc:
         raise OSError(
-            f"无法写入数据目录 {target}。AnyFile 只把数据保存在用户目录 ~/.any-file，"
-            "请检查该目录权限后重试。"
+            f"无法写入数据目录 {target}。AnyFile 只把数据保存在用户目录 ~/.any-file。"
+            "如果你是从受限终端/沙箱启动，请在资源管理器中直接双击 AnyFile.bat；"
+            "否则请检查该目录权限或安全软件后重试。"
         ) from exc
 
     _data_dir = resolved
