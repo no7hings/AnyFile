@@ -4648,6 +4648,7 @@ class AnyFileWindow(QMainWindow):
                 button.clicked.connect(
                     lambda checked, tid=tag["id"]: self._activate_tag(tid, checked)
                 )
+                button.setContextMenuPolicy(Qt.CustomContextMenu)
                 button.customContextMenuRequested.connect(
                     lambda pos, item=dict(tag), widget=button: self._tag_chip_menu(item, widget, pos)
                 )
