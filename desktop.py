@@ -3889,17 +3889,34 @@ class CategoryTree(QTreeWidget):
         self.setAcceptDrops(True)
         self.setDragEnabled(True)
         self.setDragDropMode(QAbstractItemView.DragDrop)
+        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.setDefaultDropAction(Qt.MoveAction)
         self.setDropIndicatorShown(True)
 
     CATEGORY_MIME = "application/x-anyfile-category"
 
     @classmethod
-    def _category_id(cls, mime) -> int | None:
+    def _category_ids(cls, mime) -> list[int]:
         raw = bytes(mime.data(cls.CATEGORY_MIME)).decode("utf-8", "ignore").strip()
+        if not raw:
+            return []
         if raw.isdigit():
-            return int(raw)
-        return None
+            return [int(raw)]
+        try:
+            values = json.loads(raw)
+        except ValueError:
+            return []
+        if not isinstance(values, list):
+            return []
+        result = []
+        for value in values:
+            try:
+                node_id = int(value)
+            except (TypeError, ValueError):
+                continue
+            if node_id not in result:
+                result.append(node_id)
+        return result
 
     @staticmethod
     def _file_ids(mime) -> list[str]:
@@ -3925,17 +3942,28 @@ class CategoryTree(QTreeWidget):
         node_id = item.data(0, Qt.UserRole + 5)
         return item, key, is_group, node_id
 
+    def selected_category_ids(self) -> list[int]:
+        selected = self.selectedItems()
+        node_ids = []
+        for selected_item in selected:
+            key = str(selected_item.data(0, Qt.UserRole) or "")
+            node_id = selected_item.data(0, Qt.UserRole + 5)
+            if key.startswith("custom:") and node_id is not None:
+                value = int(node_id)
+                if value not in node_ids:
+                    node_ids.append(value)
+        return node_ids
+
     def startDrag(self, supported_actions) -> None:  # noqa: N802
         position = self.viewport().mapFromGlobal(QCursor.pos())
         item = self.itemAt(position) or self.currentItem()
         if item is None:
             return
-        key = str(item.data(0, Qt.UserRole) or "")
-        node_id = item.data(0, Qt.UserRole + 5)
-        if not key.startswith("custom:") or node_id is None:
+        node_ids = self.selected_category_ids()
+        if not node_ids:
             return
         mime = QMimeData()
-        mime.setData(self.CATEGORY_MIME, str(node_id).encode("utf-8"))
+        mime.setData(self.CATEGORY_MIME, json.dumps(node_ids).encode("utf-8"))
         drag = QDrag(self)
         drag.setMimeData(mime)
         pixmap = self.viewport().grab(self.visualItemRect(item))
@@ -3944,14 +3972,14 @@ class CategoryTree(QTreeWidget):
         drag.exec(Qt.MoveAction)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
-        if self._file_ids(event.mimeData()) or self._category_id(event.mimeData()):
+        if self._file_ids(event.mimeData()) or self._category_ids(event.mimeData()):
             event.acceptProposedAction()
         else:
             event.ignore()
 
     def dragMoveEvent(self, event: QDragMoveEvent) -> None:  # noqa: N802
         target = self._target(event)
-        if self._category_id(event.mimeData()):
+        if self._category_ids(event.mimeData()):
             group_key = str(target[1] or "") if target else ""
             if target and group_key.startswith("custom_group:") and target[2] and target[3]:
                 event.acceptProposedAction()
@@ -3965,19 +3993,24 @@ class CategoryTree(QTreeWidget):
 
     def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802
         target = self._target(event)
-        category_id = self._category_id(event.mimeData())
-        if category_id is not None:
+        category_ids = self._category_ids(event.mimeData())
+        if category_ids:
             group_key = str(target[1] or "") if target else ""
+            parent_id = int(target[3]) if target and target[3] is not None else None
+            movable = [
+                node_id for node_id in category_ids
+                if parent_id is None or node_id != parent_id
+            ]
             if (
                 target
                 and group_key.startswith("custom_group:")
                 and target[2]
-                and target[3]
-                and int(target[3]) != category_id
+                and parent_id is not None
+                and movable
                 and self.category_move_handler is not None
             ):
                 event.acceptProposedAction()
-                self.category_move_handler(category_id, int(target[3]))
+                self.category_move_handler(movable, parent_id)
             else:
                 event.ignore()
             return
@@ -5045,7 +5078,7 @@ class AnyFileWindow(QMainWindow):
             else:
                 self._pending_mode = None
                 pending = False
-        if not pending:
+        if not pending and len(self.tree.selectedItems()) <= 1:
             current = self.tree.currentItem()
             current_key = current.data(0, Qt.UserRole) if current is not None else None
             apply_selection = True
@@ -5158,22 +5191,32 @@ class AnyFileWindow(QMainWindow):
             parent = parent.parent()
         return True
 
-    def _handle_category_move(self, node_id: int, parent_id: int) -> None:
-        try:
-            request = urllib.request.Request(
-                f"{self.base_url}/api/categories/{node_id}/move",
-                data=json.dumps({"parent_id": parent_id}).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="PUT",
+    def _handle_category_move(self, node_ids, parent_id: int) -> None:
+        if isinstance(node_ids, int):
+            node_ids = [node_ids]
+        errors = []
+        moved = 0
+        for node_id in node_ids:
+            try:
+                request = urllib.request.Request(
+                    f"{self.base_url}/api/categories/{int(node_id)}/move",
+                    data=json.dumps({"parent_id": parent_id}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="PUT",
+                )
+                urllib.request.urlopen(request, timeout=10).read()
+                moved += 1
+            except Exception as exc:  # noqa: BLE001
+                errors.append(str(exc))
+        if moved:
+            self._rebuild_categories()
+            self.run_js(
+                "window.anyfile && (window.anyfile.reloadCategories(), window.anyfile.refresh())"
             )
-            urllib.request.urlopen(request, timeout=10).read()
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "移动失败", str(exc))
-            return
-        self._rebuild_categories()
-        self.run_js(
-            "window.anyfile && (window.anyfile.reloadCategories(), window.anyfile.refresh())"
-        )
+        if errors:
+            QMessageBox.warning(self, "部分分类移动失败", "\n".join(errors[:5]))
+        elif moved:
+            self.statusBar().showMessage(f"已移动 {moved} 个分类", 2500)
         self.statusBar().showMessage("已移动分类", 2500)
 
     def _handle_category_drop(self, file_ids: list[str], key: str, is_group: bool, node_id) -> None:
@@ -5212,6 +5255,8 @@ class AnyFileWindow(QMainWindow):
         self.run_js(f"window.anyfile && window.anyfile.setMode('{key}')")
 
     def _on_category_clicked(self, item: QTreeWidgetItem, _column: int) -> None:
+        if QApplication.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier):
+            return
         if item.data(0, Qt.UserRole + 4) == "group":
             position = self.tree.viewport().mapFromGlobal(QCursor.pos())
             rect = self.tree.visualItemRect(item)
@@ -5225,6 +5270,11 @@ class AnyFileWindow(QMainWindow):
         if group:
             self._last_group_id = item.data(0, Qt.UserRole + 5)
         has_children = bool(item.data(0, Qt.UserRole + 2))
+        multi_select = bool(
+            QApplication.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier)
+        )
+        if multi_select:
+            return
         arrow_clicked = False
         if group and has_children:
             position = self.tree.viewport().mapFromGlobal(QCursor.pos())
