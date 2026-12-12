@@ -1190,7 +1190,7 @@ QDialog#playerWindow { background: #141414; }
 QWidget#playerHeader { background: #141414; border: none; }
 QWidget#playerControls { background: #141414; border-top: 1px solid #2a2a2a; }
 QLabel#playerTitle { font-size: 13px; font-weight: 600; color: #e6e6ea; }
-QLabel#playerTime { color: #8a8a90; font-size: 11px; font-variant-numeric: tabular-nums; }
+QLabel#playerTime { color: #8a8a90; font-size: 11px; }
 QLabel#playerStatus { color: #ffd3a3; background: rgba(255,168,76,0.08); padding: 8px 16px; }
 QWidget#playerLoading { background: rgba(0,0,0,0.55); }
 QWidget#playerLoadingPanel { background: #262626; border: 1px solid #3a3a3a; border-radius: 8px; }
