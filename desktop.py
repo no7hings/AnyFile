@@ -227,9 +227,9 @@ QLabel#detailPath { color: #b9b9c0; font-size: 11px; }
 QLabel#detailEmpty { color: #8f8f96; font-size: 12px; }
 QWidget#dockTitleBar { background: #1f1f1f; }
 QLabel#dockTitleLabel { color: #b9b9c0; font-size: 12px; }
-QToolButton#dockTitleSpace { background: transparent; border: none; color: #d2d2d6; font-size: 12px; padding: 2px 4px; border-radius: 3px; }
-QToolButton#dockTitleSpace:hover { background: rgba(184,169,221,0.12); color: #ffffff; }
-QToolButton#dockTitleSpace::menu-indicator { image: none; width: 0; height: 0; }
+QToolButton#spaceSwitcher { background: transparent; border: none; color: #d2d2d6; font-size: 12px; padding: 2px 8px; border-radius: 4px; }
+QToolButton#spaceSwitcher:hover { background: rgba(184,169,221,0.12); color: #ffffff; }
+QToolButton#spaceSwitcher::menu-indicator { image: none; width: 0; height: 0; }
 QToolButton#dockTitleButton { border: none; background: transparent; color: #8f8f96; font-size: 13px; min-width: 20px; min-height: 20px; border-radius: 4px; }
 QToolButton#dockTitleButton:hover { background: rgba(255,255,255,0.07); color: #ffffff; }
 QToolButton#detailMenu, QToolButton#dockMenu { background: transparent; border: none; border-radius: 4px; color: #b9b9c0; font-size: 16px; padding: 0 6px; min-width: 24px; min-height: 22px; }
@@ -640,7 +640,7 @@ class DockTitleBar(QWidget):
         self,
         dock: QDockWidget,
         title: str,
-        menu_button: QToolButton,
+        menu_button: QToolButton | None = None,
         title_button: QToolButton | None = None,
     ):
         super().__init__()
@@ -658,7 +658,8 @@ class DockTitleBar(QWidget):
             label.setObjectName("dockTitleLabel")
             layout.addWidget(label)
         layout.addStretch(1)
-        layout.addWidget(menu_button)
+        if menu_button is not None:
+            layout.addWidget(menu_button)
 
         close_button = QToolButton(self)
         close_button.setObjectName("dockTitleButton")
@@ -4639,6 +4640,7 @@ class AnyFileWindow(QMainWindow):
         self._refresh_space_name()
         self._build_detail()
         self._build_menus()
+        self._attach_space_switcher()
         self._build_statusbar()
         self._prime_revision_hashes()
 
@@ -4707,7 +4709,8 @@ class AnyFileWindow(QMainWindow):
         tree_layout = QVBoxLayout(self.tree_container)
         tree_layout.setContentsMargins(18, 0, 2, 0)
         tree_layout.setSpacing(0)
-        category_toolbar = QHBoxLayout()
+        self.category_toolbar = QHBoxLayout()
+        category_toolbar = self.category_toolbar
         category_toolbar.setContentsMargins(0, 0, 0, 4)
         category_toolbar.setSpacing(4)
         category_toolbar.addStretch(1)
@@ -4728,11 +4731,21 @@ class AnyFileWindow(QMainWindow):
 
         self.tag_panel = QWidget()
         tag_layout = QVBoxLayout(self.tag_panel)
-        tag_layout.setContentsMargins(18, 4, 0, 0)
+        tag_layout.setContentsMargins(18, 0, 0, 0)
         tag_layout.setSpacing(2)
 
+        tag_title_row = QHBoxLayout()
+        tag_title_row.setContentsMargins(0, 0, 0, 2)
+        tag_title = QLabel("标签")
+        tag_title.setObjectName("dockTitleLabel")
+        tag_title.setFixedHeight(28)
+        tag_title.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        tag_title_row.addWidget(tag_title)
+        tag_title_row.addStretch(1)
+        tag_layout.addLayout(tag_title_row)
+
         tag_header = QHBoxLayout()
-        tag_header.setContentsMargins(0, 0, 0, 0)
+        tag_header.setContentsMargins(0, 0, 0, 4)
         tag_header.addStretch(1)
         empty_label = QLabel("空标签")
         empty_label.setObjectName("tagToggleLabel")
@@ -4778,9 +4791,9 @@ class AnyFileWindow(QMainWindow):
         layout.addWidget(splitter, 1)
 
         self.sidebar_menu_button = QToolButton(self)
-        self.sidebar_menu_button.setObjectName("dockMenu")
+        self.sidebar_menu_button.setObjectName("tagAdd")
         self.sidebar_menu_button.setText("⋯")
-        self.sidebar_menu_button.setToolTip("更多操作")
+        self.sidebar_menu_button.setToolTip("新建分类或分组")
         self.sidebar_menu_button.setCursor(Qt.PointingHandCursor)
         self.sidebar_menu_button.setPopupMode(QToolButton.InstantPopup)
         self.sidebar_menu = QMenu(self.sidebar_menu_button)
@@ -4789,9 +4802,10 @@ class AnyFileWindow(QMainWindow):
         self.sidebar_menu.addSeparator()
         self.sidebar_menu.addAction("打开资源文件夹", self.window_open_folder)
         self.sidebar_menu_button.setMenu(self.sidebar_menu)
+        self.category_toolbar.addWidget(self.sidebar_menu_button)
 
         self.space_button = QToolButton(self)
-        self.space_button.setObjectName("dockTitleSpace")
+        self.space_button.setObjectName("spaceSwitcher")
         self._space_name = "默认空间"
         self.space_button.setText("默认空间  ▾")
         self.space_button.setToolTip("切换空间")
@@ -4804,20 +4818,17 @@ class AnyFileWindow(QMainWindow):
         self.sidebar_dock = QDockWidget("分类", self)
         self.sidebar_dock.setObjectName("sidebarDock")
         self.sidebar_dock.setWidget(panel)
-        self.sidebar_dock.setTitleBarWidget(
-            DockTitleBar(
-                self.sidebar_dock,
-                "分类",
-                self.sidebar_menu_button,
-                self.space_button,
-            )
-        )
+        self.sidebar_dock.setTitleBarWidget(DockTitleBar(self.sidebar_dock, "分类"))
         self.sidebar_dock.setMinimumWidth(190)
         self.sidebar_dock.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
         self.sidebar_dock.setFeatures(
             QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable | QDockWidget.DockWidgetClosable
         )
         self.addDockWidget(Qt.LeftDockWidgetArea, self.sidebar_dock)
+
+    def _attach_space_switcher(self) -> None:
+        self.space_button.setParent(self.menuBar())
+        self.menuBar().setCornerWidget(self.space_button, Qt.TopRightCorner)
 
     def _set_space_name(self, name: str) -> None:
         name = str(name or "默认空间")
