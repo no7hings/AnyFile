@@ -317,6 +317,7 @@ createApp({
     },
     mode() {
       this.page = 1;
+      this.pruneTagFilters();
       this.pruneSelection();
       this.publishState();
       this.scheduleSaveUiState();
@@ -327,6 +328,7 @@ createApp({
     },
     query() {
       this.page = 1;
+      this.pruneTagFilters();
       this.pruneSelection();
     },
     tagFilters() {
@@ -737,20 +739,7 @@ createApp({
         const selectedId = this.selected?.id;
         const currentId = this.current?.id;
         this.items = Array.isArray(data.items) ? data.items : [];
-        const usedTagIds = new Set();
-        for (const item of this.items) {
-          for (const tagId of item.tag_ids || []) usedTagIds.add(tagId);
-        }
-        const beforeTagFilters = this.tagFilters.join(",");
-        this.tagFilters = this.tagFilters.filter((id) => usedTagIds.has(id));
-        // 当前分类/搜索下已经没有文件的标签，自动取消筛选，避免出现空页面
-        this.tagFilters = this.tagFilters.filter(
-          (id) => (this.counts[`tag:${id}`] || 0) > 0
-        );
-        if (beforeTagFilters !== this.tagFilters.join(",")) {
-          this.publishState();
-          this.scheduleSaveUiState();
-        }
+        this.pruneTagFilters();
         const validIds = this.selectedIds.filter((id) => this.items.some((item) => item.id === id));
         this.selectedIds = validIds;
         if (validIds.length === 1) {
@@ -1007,6 +996,22 @@ createApp({
 
     dragEnd() {
       this._dragFileIds = null;
+    },
+
+    pruneTagFilters() {
+      if (!this.tagFilters.length) return;
+      const used = new Set();
+      for (const item of this.items) {
+        for (const tagId of item.tag_ids || []) used.add(tagId);
+      }
+      const kept = this.tagFilters.filter(
+        (id) => used.has(id) && (this.counts[`tag:${id}`] || 0) > 0
+      );
+      if (kept.length !== this.tagFilters.length) {
+        this.tagFilters = kept;
+        this.publishState();
+        this.scheduleSaveUiState();
+      }
     },
 
     pruneSelection() {

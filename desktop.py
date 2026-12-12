@@ -4771,8 +4771,13 @@ class AnyFileWindow(QMainWindow):
             and self.show_empty_tags.isChecked()
         )
         changed = False
+        active = set(getattr(self, "_active_tag_ids", set()))
         for chip in self.tag_chips:
-            hidden = not show_empty and chip.get("count", 0) == 0
+            hidden = (
+                not show_empty
+                and chip.get("count", 0) == 0
+                and int(chip["id"]) not in active
+            )
             button = chip["button"]
             if bool(button.property("tagHidden")) != hidden:
                 button.setProperty("tagHidden", hidden)
@@ -4785,7 +4790,9 @@ class AnyFileWindow(QMainWindow):
                 ]
                 # 只有确实有标签被显示时才显示分组；空分组也隐藏。
                 visible = any(
-                    show_empty or chip.get("count", 0) > 0
+                    show_empty
+                    or chip.get("count", 0) > 0
+                    or int(chip["id"]) in active
                     for chip in section_chips
                 )
                 if section.isVisible() != visible:
@@ -4809,6 +4816,7 @@ class AnyFileWindow(QMainWindow):
             self._active_tag_ids.add(int(tag_id))
         else:
             self._active_tag_ids.discard(int(tag_id))
+        self._update_tag_visibility()
         self.run_js(
             f"window.anyfile && window.anyfile.toggleTag({tag_id}, {'true' if checked else 'false'})"
         )
