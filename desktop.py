@@ -3934,9 +3934,19 @@ class TagChip(QToolButton):
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setText(f"# {tag.get('name', '')}  0")
-        self.setToolTip("点击筛选；拖动可移动到其他分组；右键管理标签")
+        self.setToolTip("点击筛选；双击重命名；拖动可移动到其他分组；右键管理标签")
         self._press_pos = None
         self._dragged = False
+        self.rename_handler = None
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        if self.rename_handler is not None:
+            handler = self.rename_handler
+            tag = dict(self.tag)
+            event.accept()
+            QTimer.singleShot(0, lambda: handler(tag))
+            return
+        super().mouseDoubleClickEvent(event)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.LeftButton:
@@ -4633,6 +4643,7 @@ class AnyFileWindow(QMainWindow):
             tags_here = by_group.get((group or {}).get("id"), [])
             for tag in tags_here:
                 button = TagChip(tag, section.body)
+                button.rename_handler = self.rename_tag
                 button.setChecked(int(tag["id"]) in self._active_tag_ids)
                 button.clicked.connect(
                     lambda checked, tid=tag["id"]: self._activate_tag(tid, checked)
