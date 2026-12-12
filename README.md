@@ -11,7 +11,7 @@
 
 也可以：
 
-- 双击 **`start-web.bat`**：只启动 Flask 服务并自动打开浏览器（<http://127.0.0.1:8848/>）。
+- 网页版：在项目根目录运行 `python\python.exe app.py --open`，只启动 Flask 服务并自动打开浏览器（<http://127.0.0.1:8848/>）。
 - 想先看看效果又没准备素材：运行 `python\python.exe tools\make_demo.py` 生成一套演示文件到 `资源文件夹`。
 - 桌面版调试参数：`python\python.exe desktop.py --port 8911 --root 资源文件夹`。
 
@@ -48,7 +48,6 @@ AnyFile/
 ├─ app.py                 # 网页版入口（Flask）
 ├─ desktop.py             # 桌面版入口（内置 Flask 线程 + PySide6 WebEngine + QDock + QtMultimedia）
 ├─ AnyFile.bat            # 双击启动桌面版
-├─ start-web.bat          # 双击启动网页版
 ├─ requirements.txt       # Flask / imageio-ffmpeg / PySide6
 ├─ anyfile/
 │  ├─ __init__.py         # create_app、Flask 页面与全部 HTTP API
