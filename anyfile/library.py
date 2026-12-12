@@ -764,11 +764,11 @@ class Library:
         items.sort(key=lambda it: (it["folder"].lower(), it["name"].lower()))
         return items
 
-    def _content_signature(self, item: dict) -> str | None:
+    def _content_signature(self, item: dict, full: bool = False) -> str | None:
         path = Path(item["path"])
         size = int(item.get("size") or 0)
         mtime = float(item.get("mtime") or 0)
-        key = (str(path), size, mtime)
+        key = (str(path), size, mtime, full)
         cached = self._signature_cache.get(key)
         if cached:
             return cached
@@ -776,8 +776,12 @@ class Library:
         digest.update(str(size).encode("ascii"))
         try:
             with path.open("rb") as handle:
-                if size <= 16 * 1024 * 1024:
-                    digest.update(handle.read())
+                if full or size <= 16 * 1024 * 1024:
+                    while True:
+                        chunk = handle.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        digest.update(chunk)
                 else:
                     digest.update(handle.read(1024 * 1024))
                     handle.seek(max(0, size - 1024 * 1024))
@@ -808,19 +812,29 @@ class Library:
                 signature = self._content_signature(item)
                 if signature is not None:
                     by_signature.setdefault(signature, []).append(item)
-            for members in by_signature.values():
-                if len(members) < 2:
+            for candidates in by_signature.values():
+                if len(candidates) < 2:
                     continue
-                dedupe_members = [item for item in members if item.get("root") in dedupe_roots]
-                if not dedupe_members:
-                    continue
-                other_members = [item for item in members if item.get("root") not in dedupe_roots]
-                if other_members:
-                    # 非去重目录保留原索引，去重目录的副本全部让位
-                    drop_ids.update(item["id"] for item in dedupe_members)
-                else:
-                    # 全是去重目录时保留一份
-                    drop_ids.update(item["id"] for item in dedupe_members[1:])
+                groups = [candidates]
+                # 大文件的头尾签名只用于找候选；候选内部再算完整哈希，避免中间内容不同被误删索引。
+                if int(candidates[0].get("size") or 0) > 16 * 1024 * 1024:
+                    by_full: dict[str, list[dict]] = {}
+                    for item in candidates:
+                        signature = self._content_signature(item, full=True)
+                        if signature is not None:
+                            by_full.setdefault(signature, []).append(item)
+                    groups = [group for group in by_full.values() if len(group) >= 2]
+                for members in groups:
+                    dedupe_members = [item for item in members if item.get("root") in dedupe_roots]
+                    if not dedupe_members:
+                        continue
+                    other_members = [item for item in members if item.get("root") not in dedupe_roots]
+                    if other_members:
+                        # 非去重目录保留原索引，去重目录的副本全部让位
+                        drop_ids.update(item["id"] for item in dedupe_members)
+                    else:
+                        # 全是去重目录时保留一份
+                        drop_ids.update(item["id"] for item in dedupe_members[1:])
         if not drop_ids:
             return items
         return [item for item in items if item["id"] not in drop_ids]

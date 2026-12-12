@@ -7,12 +7,25 @@ __version__ = "1.0.0"
 import json
 import threading
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory
 
 from .config import ASSET_DIR, KIND_LABELS, data_dir, media_root_from_env
 from .documents import DOCUMENT_EXTENSIONS, extract_document
 from .library import Library, placeholder_svg
+
+
+def origin_allowed(origin: str | None, host: str, fetch_site: str | None) -> bool:
+    """本地服务的写请求只接受同源浏览器或无 Origin 的原生/MCP 客户端。"""
+    if fetch_site == "cross-site":
+        return False
+    if not origin:
+        return True
+    if origin == "null":
+        return False
+    origin_host = urlsplit(origin).netloc.lower()
+    return bool(origin_host) and origin_host == str(host or "").lower()
 
 
 def clean_quick_views(library) -> list[str]:
@@ -78,6 +91,20 @@ def create_app(root: Path | None = None) -> Flask:
     )
     app.json.ensure_ascii = False
     app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
+
+    @app.before_request
+    def guard_state_changing_requests():
+        if request.method in {"GET", "HEAD", "OPTIONS"}:
+            return None
+        if not (request.path.startswith("/api/") or request.path == "/mcp"):
+            return None
+        if origin_allowed(
+            request.headers.get("Origin"),
+            request.host,
+            request.headers.get("Sec-Fetch-Site"),
+        ):
+            return None
+        return jsonify(ok=False, error="拒绝跨站请求"), 403
 
     media_root = Path(root).expanduser().resolve() if root else media_root_from_env()
     library = Library(media_root)

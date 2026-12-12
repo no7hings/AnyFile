@@ -43,3 +43,5 @@ desktop.ini
 build/
 dist/
 *.spec
+
+tests/.runtime/
