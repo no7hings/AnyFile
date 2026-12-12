@@ -5144,6 +5144,14 @@ class AnyFileWindow(QMainWindow):
         event.accept()
 
 
+def show_startup_error(message: str) -> None:
+    """启动失败时用系统消息框提示，避免 pythonw/控制台一闪而过。"""
+    try:
+        ctypes.windll.user32.MessageBoxW(None, message, "AnyFile - 启动失败", 0x10)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AnyFile 桌面版")
     parser.add_argument("--root", type=Path, default=None)
@@ -5162,6 +5170,7 @@ def main(argv: list[str] | None = None) -> int:
         app = create_app(root=explicit_root)
     except OSError as exc:
         print(f"[AnyFile] 启动失败：{exc}", file=sys.stderr)
+        show_startup_error(str(exc))
         return 1
     library = app.extensions["library"]
 
@@ -5272,5 +5281,14 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except SystemExit:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        import traceback
+
+        traceback.print_exc()
+        show_startup_error(f"AnyFile 启动失败：\n{exc}")
+        raise SystemExit(1) from exc
 

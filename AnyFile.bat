@@ -22,7 +22,7 @@ if not exist "AnyFile.vbs" (
     exit /b 1
 )
 
-wscript //nologo "%~dp0AnyFile.vbs" %*
+cscript //nologo "%~dp0AnyFile.vbs" %*
 if errorlevel 1 (
     echo.
     echo AnyFile failed to start. See the message above.
