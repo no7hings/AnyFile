@@ -664,6 +664,7 @@ class Library:
                 base = category.get("base", "other")
                 pinyin, pinyin_abbr = pinyin_index(f"{path.stem} {folder}")
                 mtime = stat.st_mtime
+                ctime = stat.st_ctime
                 vid = hashlib.sha1(f"{root}|{rel}".encode("utf-8")).hexdigest()[:12]
 
                 item = {
@@ -680,6 +681,8 @@ class Library:
                     "size": stat.st_size,
                     "mtime": mtime,
                     "mtime_text": time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime)),
+                    "ctime": ctime,
+                    "ctime_text": time.strftime("%Y-%m-%d %H:%M", time.localtime(ctime)),
                     "mime": mime_for(ext),
                     "pinyin": pinyin,
                     "pinyin_abbr": pinyin_abbr,

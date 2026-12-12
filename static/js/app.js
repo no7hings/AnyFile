@@ -102,6 +102,7 @@ createApp({
         { value: "duration", label: "时长" },
       ],
       mode: "all",
+      viewMode: "grid",
       density: 320,
       page: 1,
       pageSize: 50,
@@ -594,6 +595,9 @@ createApp({
         }
         const density = Number(state.density);
         if (density >= 180 && density <= 560) this.density = density;
+        if (state.viewMode === "list" || state.viewMode === "grid") {
+          this.viewMode = state.viewMode;
+        }
         if (typeof state.muted === "boolean") this.muted = state.muted;
         if (typeof state.doubleClickDefault === "boolean") {
           this.doubleClickDefault = state.doubleClickDefault;
@@ -656,6 +660,7 @@ createApp({
     async saveUiState() {
       const state = {
         sort: this.sort,
+        viewMode: this.viewMode,
         density: this.density,
         muted: this.muted,
         doubleClickDefault: this.doubleClickDefault,
@@ -1611,6 +1616,16 @@ createApp({
       return option === "all" ? "所有" : String(option);
     },
 
+    setViewMode(mode) {
+      const next = mode === "list" ? "list" : "grid";
+      if (next === this.viewMode) return;
+      this.viewMode = next;
+      const area = document.querySelector(".content");
+      if (area) area.scrollTop = 0;
+      this.publishState();
+      this.scheduleSaveUiState();
+    },
+
     chooseSort(value) {
       this.sort = value;
       this.sortOpen = false;
@@ -1779,6 +1794,7 @@ createApp({
         totalSizeText: this.totalSizeText,
         root: this.roots[0]?.path || this.library.root,
         muted: this.muted,
+        viewMode: this.viewMode,
         revision: this.contentRevision,
         rememberPlayback: this.rememberPlayback,
         tagFilters: this.tagFilters,
