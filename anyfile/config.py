@@ -213,7 +213,9 @@ def data_dir() -> Path:
     if _data_dir is not None:
         return _data_dir
 
-    env_value = os.environ.get("ANYFILE_DATA", "").strip()
+    # ANYFILE_DATA 只在显式测试模式下生效，正常使用永远不能被环境变量带到项目目录
+    testing = os.environ.get("ANYFILE_TESTING") == "1"
+    env_value = os.environ.get("ANYFILE_DATA", "").strip() if testing else ""
     target = Path(env_value).expanduser() if env_value else PREFERRED_DATA_DIR
     try:
         resolved = target.resolve()

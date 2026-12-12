@@ -84,7 +84,7 @@ AnyFile/
 - **网页版**：`app.py` 调用 `anyfile.create_app()`，Werkzeug 单进程 threaded 服务。
 - **桌面版**：`desktop.py` 先用 `make_server("127.0.0.1", port, app, threaded=True)` 启动后台 Flask 线程，再创建 `QApplication` 和 `AnyFileWindow`，窗口里的 `QWebEngineView` 加载 `http://127.0.0.1:<port>/`；关闭窗口时 `server.shutdown()` 并等待线程退出。
 - 桌面版端口默认 8848，被占用时自动找空闲端口。不要写死 8848。
-- 所有用户数据（DB、缩略图、预览缓存、WebEngine 缓存、设置、备份）都在 `data_dir()` 下，正常运行时严格固定为 `~/.any-file`；测试时用 `ANYFILE_DATA` 指向项目内临时目录，避免污染真实数据。
+- 所有用户数据（DB、缩略图、预览缓存、WebEngine 缓存、设置、备份）都在 `data_dir()` 下，正常运行时严格固定为 `~/.any-file`；测试时显式设置 `ANYFILE_TESTING=1` 和 `ANYFILE_DATA` 指向项目内临时目录；正常启动会忽略 `ANYFILE_DATA`。
 
 ### 2. 数据流
 
@@ -210,6 +210,7 @@ cd D:\WORKSPACE\AgentProject\AnyFile
 启动独立测试服务（不要占用户正在用的 8848）：
 
 ```powershell
+$env:ANYFILE_TESTING='1'
 $env:ANYFILE_DATA='D:\WORKSPACE\AgentProject\AnyFile\.tmp-dev'
 $env:PYTHONIOENCODING='utf-8'
 .\python\python.exe app.py --port 8911 --root '资源文件夹'
@@ -226,7 +227,7 @@ $env:PYTHONIOENCODING='utf-8'
 - 页面静态资源设置为 `no-store`，改 JS/CSS 后刷新页面即可；改 Python、模板结构或原生控件后必须完全重启桌面程序。
 - Windows 中文路径/终端输出可能乱码；`PYTHONIOENCODING=utf-8`，读取文件优先用编辑器/read 工具而不是依赖终端 `cat`。
 - QtWebEngine 当前由 `AnyFile.bat` 设置 `QTWEBENGINE_CHROMIUM_FLAGS=--no-sandbox --disable-gpu`、`QT_OPENGL=software`；本机 GPU 初始化失败时不要删这两行。
-- 不要同时用两个桌面实例写同一个 `ANYFILE_DATA`，SQLite 和 WebEngine 缓存都可能冲突。
+- 不要同时用两个桌面实例写同一份测试数据目录，SQLite 和 WebEngine 缓存都可能冲突。
 
 ### 11. 已知限制 / 待办
 
@@ -234,7 +235,7 @@ $env:PYTHONIOENCODING='utf-8'
 - 图片查看器在纯软件渲染下仍受图片本身尺寸影响；优先保持 1600px 预览、1× 无 transform、无全屏 blur，不要重新引入大面积实时滤镜。
 - 当前没有自动化 UI 测试，主要依赖 `compileall` + 临时服务 + `desktop.py --screenshot` + 手动交互。新增核心逻辑时尽量加纯函数/小脚本验证。
 - 分类切换的“按下锁定 + 连续两次确认”逻辑比较敏感，修改 `_apply_state()` 时跑一次“慢速按下→松开”“顶部标签切换”“程序化 setMode”三种场景。
-- `data/` 只是旧版迁移来源，不再是活动数据目录；不要往里面写测试数据，测试统一用 `.tmp-*` 并通过 `ANYFILE_DATA` 隔离。
+- `data/` 只是旧版迁移来源，不再是活动数据目录；不要往里面写测试数据，测试统一用 `.tmp-*`，并同时设置 `ANYFILE_TESTING=1`、`ANYFILE_DATA` 隔离。
 
 ## 资源目录设置
 
@@ -275,7 +276,7 @@ AnyFile 提供两种给 Agent 整理分类和标签的接入方式：
 - 界面状态（分类、页码、排序、缩略图大小、静音、最后选中的文件）会随操作自动保存；可在顶栏扩展菜单关闭「记住资源视图页面」。
 - 播放续播位置保存在 `settings.ini` 的 `player/pos/<id>`；可在顶栏扩展菜单关闭「记住上次播放」。
 - 旧版项目内 `data/` 如果存在且用户目录还没有数据库，首次启动会**复制**到 `~/.any-file`；复制后项目 `data/` 不再被读写，也不会被当作缓存清理。
-- `ANYFILE_DATA` 只用于自动化测试隔离，不作为普通用户的常规配置。
+- `ANYFILE_DATA` 只在 `ANYFILE_TESTING=1` 时用于自动化测试隔离；正常使用即使误设也不会改变数据目录。
 - 如果 `~/.any-file` 不可写，程序会明确报错并退出，**不会**偷偷回退到项目目录或临时目录。
 - 清理项目目录时永远不要删除 `~/.any-file`；数据库启动备份在 `~/.any-file/backups/`。
 
@@ -285,7 +286,7 @@ AnyFile 提供两种给 Agent 整理分类和标签的接入方式：
 | --- | --- |
 | `--root` | 额外添加一个资源目录，例如 `AnyFile.bat D:\Videos` 或 `python app.py --root D:\Videos` |
 | `ANYFILE_ROOT` | 环境变量；首次启动（还没有任何目录）时作为默认目录 |
-| `ANYFILE_DATA` | 覆盖用户数据目录（测试隔离用） |
+| `ANYFILE_DATA` | 仅测试用；必须同时设置 `ANYFILE_TESTING=1`，否则忽略 |
 | `--port` | 服务端口，默认 `8848`，被占用时自动换一个空闲端口 |
 | `--open` | 网页版启动后自动打开浏览器 |
 
