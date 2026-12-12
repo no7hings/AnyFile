@@ -26,7 +26,9 @@ const KIND_COLORS = {
 /* ---------------------------------------------------------------- 工具函数 */
 
 function kindBucket(kind) {
-  return ["video", "image", "audio", "document"].includes(kind) ? kind : "other";
+  return ["video", "image", "audio", "document", "archive", "code", "other"].includes(kind)
+    ? kind
+    : "other";
 }
 
 function fmtSize(bytes) {
@@ -315,6 +317,7 @@ createApp({
     },
     mode() {
       this.page = 1;
+      this.pruneSelection();
       this.publishState();
       this.scheduleSaveUiState();
     },
@@ -324,6 +327,10 @@ createApp({
     },
     query() {
       this.page = 1;
+      this.pruneSelection();
+    },
+    tagFilters() {
+      this.pruneSelection();
     },
     pageSize() {
       this.page = 1;
@@ -625,7 +632,7 @@ createApp({
         }
       }
       if (!this.savedSelectedId) return;
-      const item = this.items.find((entry) => entry.id === this.savedSelectedId);
+      const item = this.visible.find((entry) => entry.id === this.savedSelectedId);
       if (item) {
         this.selectedIds = [item.id];
         this.selected = item;
@@ -1000,6 +1007,17 @@ createApp({
 
     dragEnd() {
       this._dragFileIds = null;
+    },
+
+    pruneSelection() {
+      const visibleIds = new Set(this.visible.map((entry) => entry.id));
+      const next = this.selectedIds.filter((id) => visibleIds.has(id));
+      if (next.length !== this.selectedIds.length) {
+        this.selectedIds = next;
+      }
+      if (this.selected && !visibleIds.has(this.selected.id)) {
+        this.selected = null;
+      }
     },
 
     select(item, event) {
