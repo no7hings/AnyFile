@@ -131,6 +131,15 @@ APP_NAME = "AnyFile"
 APP_VERSION = "1.0"
 JS_STATE = "window.anyfileState ? JSON.stringify(window.anyfileState) : ''"
 
+KIND_TABS = [
+    ("all", "全部"),
+    ("video", "视频"),
+    ("image", "图片"),
+    ("audio", "音频"),
+    ("document", "文档"),
+    ("other", "其他"),
+]
+
 
 class AnyFileWindow(QMainWindow):
     def __init__(self, base_url: str, root: Path):
@@ -1557,16 +1566,17 @@ class AnyFileWindow(QMainWindow):
         view_menu = bar.addMenu("视图")
         view_menu.addAction(self.sidebar_dock.toggleViewAction())
         view_menu.addAction(self.detail_dock.toggleViewAction())
-
-        self.mute_action = QAction("静音", self)
-        self.mute_action.setCheckable(True)
-        self.mute_action.setShortcut("Ctrl+M")
-        self.mute_action.triggered.connect(self._on_mute_action)
-        view_menu.addAction(self.mute_action)
         view_menu.addSeparator()
         reset = QAction("重置面板布局", self)
         reset.triggered.connect(self.reset_layout)
         view_menu.addAction(reset)
+
+        preferences_menu = bar.addMenu("偏好")
+        self.mute_action = QAction("全局静音", self)
+        self.mute_action.setCheckable(True)
+        self.mute_action.setShortcut("Ctrl+M")
+        self.mute_action.triggered.connect(self._on_mute_action)
+        preferences_menu.addAction(self.mute_action)
 
         tools_menu = bar.addMenu("工具")
         content_search = QAction("文档内容搜索…", self)

@@ -175,14 +175,6 @@ APP_VERSION = "1.0"
 JS_STATE = "window.anyfileState ? JSON.stringify(window.anyfileState) : ''"
 
 
-KIND_TABS = [
-    ("all", "全部"),
-    ("video", "视频"),
-    ("image", "图片"),
-    ("audio", "音频"),
-    ("document", "文档"),
-    ("other", "其他"),
-]
 
 
 
