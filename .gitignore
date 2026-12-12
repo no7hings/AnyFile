@@ -40,3 +40,6 @@ desktop.ini
 .vscode/
 *.swp
 *~
+build/
+dist/
+*.spec

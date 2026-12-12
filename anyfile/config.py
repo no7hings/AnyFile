@@ -5,9 +5,16 @@ from __future__ import annotations
 import mimetypes
 import os
 import shutil
+import sys
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+if getattr(sys, "frozen", False):
+    # PyInstaller: static/templates live in _MEIPASS, while user-facing files stay next to the exe.
+    ASSET_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    ASSET_DIR = Path(__file__).resolve().parent.parent
+    BASE_DIR = ASSET_DIR
 DEFAULT_MEDIA_ROOT = BASE_DIR / "资源文件夹"
 
 # 所有用户数据（数据库、缩略图、界面状态、WebEngine 缓存）都放在 ~/.any-file

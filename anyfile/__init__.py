@@ -10,7 +10,7 @@ from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory
 
-from .config import BASE_DIR, KIND_LABELS, data_dir, media_root_from_env
+from .config import ASSET_DIR, KIND_LABELS, data_dir, media_root_from_env
 from .documents import DOCUMENT_EXTENSIONS, extract_document
 from .library import Library, placeholder_svg
 
@@ -73,8 +73,8 @@ def category_tree(nodes: list[dict], file_map: dict[int, list[str]] | None = Non
 def create_app(root: Path | None = None) -> Flask:
     app = Flask(
         __name__,
-        static_folder=str(BASE_DIR / "static"),
-        template_folder=str(BASE_DIR / "templates"),
+        static_folder=str(ASSET_DIR / "static"),
+        template_folder=str(ASSET_DIR / "templates"),
     )
     app.json.ensure_ascii = False
     app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
@@ -98,7 +98,7 @@ def create_app(root: Path | None = None) -> Flask:
 
     def static_version() -> str:
         latest = 0
-        for path in (BASE_DIR / "static").rglob("*"):
+        for path in (ASSET_DIR / "static").rglob("*"):
             if path.is_file():
                 try:
                     latest = max(latest, int(path.stat().st_mtime))

@@ -374,3 +374,16 @@ git diff --cached --stat
 - QtWebEngine 官方构建不含 H.264，所以桌面版双击视频会打开原生播放器；网页版直接使用浏览器播放。
 - 浏览器能直接播放的格式取决于编码：MP4(H.264/AAC) 最稳；RMVB、部分 AVI/MKV 会提示用系统播放器打开。
 - `~/.any-file` 可以随时删除：下次启动会重新建立 SQLite 索引并重新生成缩略图/预览，界面状态也会重置。
+
+## 打包 EXE
+
+双击项目根目录的 `build_exe.bat`。脚本会自动检查并安装 PyInstaller，然后生成：
+
+```text
+dist\AnyFile\AnyFile.exe
+dist\AnyFile\_internal\
+```
+
+第一次打包需要联网安装 PyInstaller，之后会复用。输出是目录形式而不是单文件，启动更快；分发时需要把整个 `dist\AnyFile` 文件夹一起复制。
+
+用户数据仍然保存在 `%USERPROFILE%\.any-file`，不会写进 EXE 目录。首次运行会在 EXE 同目录创建空的 `资源文件夹`，也可以在设置里添加自己的资源目录。
