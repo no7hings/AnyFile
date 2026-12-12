@@ -134,6 +134,8 @@ createApp({
       textLoading: false,
       textError: "",
       textTruncated: false,
+      textFormat: "",
+      textMeta: {},
       textRequestId: 0,
       toast: "",
       toastTimer: null,
@@ -1075,6 +1077,8 @@ createApp({
       this.textContent = "";
       this.textError = "";
       this.textTruncated = false;
+      this.textFormat = "";
+      this.textMeta = {};
       if (this.isTextFile(item)) {
         this.loadText(item);
       }
@@ -1292,13 +1296,34 @@ createApp({
       this.applyImageTransform();
     },
 
+    textFormatLabel() {
+      return {
+        docx: "Word 文档",
+        xlsx: "Excel 表格",
+        pptx: "PowerPoint",
+        markdown: "Markdown",
+        csv: "CSV 表格",
+        code: "代码",
+        text: "纯文本",
+      }[this.textFormat] || "文档";
+    },
+
+    textMetaLabel() {
+      const meta = this.textMeta || {};
+      if (meta.paragraphs) return `${meta.paragraphs} 段`;
+      if (meta.slides) return `${meta.slides} 页`;
+      if (meta.sheets) return `${meta.sheets} 个工作表`;
+      if (meta.bytes) return `${(meta.bytes / 1024).toFixed(1)} KB`;
+      return "";
+    },
+
     isTextFile(item) {
       const extensions = new Set([
         "txt", "md", "markdown", "log", "json", "js", "mjs", "ts", "tsx",
         "css", "scss", "html", "htm", "xml", "yaml", "yml", "ini", "toml",
         "csv", "tsv", "py", "java", "c", "h", "cpp", "hpp", "cs", "rs",
         "go", "sh", "bat", "cmd", "ps1", "sql", "conf", "cfg", "properties",
-        "srt", "ass", "vtt",
+        "srt", "ass", "vtt", "docx", "xlsx", "pptx",
       ]);
       return !!item && extensions.has(String(item.ext || "").toLowerCase());
     },
@@ -1309,8 +1334,10 @@ createApp({
       this.textContent = "";
       this.textError = "";
       this.textTruncated = false;
+      this.textFormat = "";
+      this.textMeta = {};
       try {
-        const response = await fetch(`/api/text/${item.id}`, { cache: "no-store" });
+        const response = await fetch(`/api/document/${item.id}`, { cache: "no-store" });
         const data = await response.json();
         if (requestId !== this.textRequestId || this.current?.id !== item.id) return;
         if (!response.ok || !data.ok) {
@@ -1318,6 +1345,8 @@ createApp({
         } else {
           this.textContent = data.text || "";
           this.textTruncated = !!data.truncated;
+          this.textFormat = data.format || "";
+          this.textMeta = data.meta || {};
         }
       } catch {
         if (requestId === this.textRequestId) {

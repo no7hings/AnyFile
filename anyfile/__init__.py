@@ -11,6 +11,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory
 
 from .config import BASE_DIR, KIND_LABELS, data_dir, media_root_from_env
+from .documents import DOCUMENT_EXTENSIONS, extract_document
 from .library import Library, placeholder_svg
 
 
@@ -677,6 +678,25 @@ def create_app(root: Path | None = None) -> Flask:
         if decoded is None:
             decoded = raw.decode("utf-8", errors="replace")
         return jsonify(ok=True, text=decoded, truncated=size > limit, size=size)
+
+    @app.get("/api/document/<file_id>")
+    def api_document(file_id: str):
+        item = library.get(file_id)
+        if not item:
+            abort(404)
+        path = Path(item["path"])
+        if not path.is_file():
+            abort(404)
+        extension = str(item.get("ext") or path.suffix.lstrip(".")).lower()
+        if extension not in DOCUMENT_EXTENSIONS:
+            return jsonify(ok=False, error="这种格式暂不支持在线预览，可以用默认程序打开"), 415
+        try:
+            result = extract_document(path, extension)
+        except (OSError, ValueError, KeyError) as exc:
+            return jsonify(ok=False, error=f"无法解析文档：{exc}"), 422
+        except Exception as exc:  # noqa: BLE001
+            return jsonify(ok=False, error=f"文档已损坏或格式不兼容：{exc}"), 422
+        return jsonify(ok=True, **result)
 
     @app.post("/api/open/<file_id>")
     def api_open(file_id: str):

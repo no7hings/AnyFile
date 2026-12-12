@@ -446,10 +446,14 @@
         </div>
 
         <div class="viewer-body text" v-else-if="isTextFile(current)">
-          <div class="text-loading" v-if="textLoading">正在加载文本…</div>
+          <div class="text-doc-meta" v-if="!textLoading && !textError">
+            <span>{{ textFormatLabel() }}</span>
+            <span v-if="textMetaLabel()">· {{ textMetaLabel() }}</span>
+          </div>
+          <div class="text-loading" v-if="textLoading">正在读取文档…</div>
           <p class="warn" v-else-if="textError">{{ textError }}，可以用默认程序打开。</p>
           <pre v-else class="text-content">{{ textContent }}</pre>
-          <p class="text-truncated" v-if="textTruncated">文件较大，仅显示前 1 MB。</p>
+          <p class="text-truncated" v-if="textTruncated && !textLoading">内容较大，已截断显示。</p>
         </div>
 
         <div class="viewer-body info" v-else>
