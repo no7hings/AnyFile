@@ -1034,19 +1034,6 @@ html[data-theme="light"] .more-toggle:hover {
   gap: var(--grid-gap);
 }
 
-.group-btn {
-  display: flex;
-  width: auto;
-  padding: 0 8px;
-  gap: 5px;
-  font-size: var(--fs-control);
-}
-
-.group-btn .icon {
-  width: 16px;
-  height: 16px;
-}
-
 .group-head {
   grid-column: 1 / -1;
   display: flex;

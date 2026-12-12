@@ -69,11 +69,12 @@
       </div>
 
       <div class="sort group" ref="groupBox">
-        <button class="icon-btn group-btn" :class="{ active: groupBy !== 'none' }" type="button"
-          :aria-expanded="groupOpen" :title="'分组：' + groupLabel" aria-label="分组方式"
+        <button class="sort-trigger" type="button" :aria-expanded="groupOpen"
+          :title="'分组：' + groupLabel" aria-label="分组方式"
           @click.stop="toggleGroupMenu">
-          <svg class="icon"><use href="#i-group"></use></svg>
           <span>分组</span>
+          <strong>{{ groupLabel }}</strong>
+          <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"></use></svg>
         </button>
         <teleport to="body">
           <ul class="sort-menu group-menu" v-if="groupOpen" :style="groupMenuStyle" @click.stop>
