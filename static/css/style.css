@@ -792,6 +792,7 @@ html[data-theme="light"] .more-toggle:hover {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  margin: 2px 0;
   padding: 18px var(--page-gutter) 24px;
 }
 
@@ -1911,8 +1912,8 @@ code.inline {
   background: #3f3f3f;
   background-clip: padding-box;
   border-radius: 3px;
-  border-left: 1px solid transparent;
-  border-right: 1px solid transparent;
+  border-left: 0;
+  border-right: 2px solid transparent;
 }
 
 ::-webkit-scrollbar-thumb:horizontal {
