@@ -54,7 +54,7 @@ DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `s
 | `update_root` | 修改目录隐藏状态、扩展名白名单或内容去重 |
 | `remove_root` | 移除资源目录，不删除磁盘文件 |
 | `scan_library` | 扫描全部资源目录，大目录需要较长等待 |
-| `ui_action` | 模拟页面操作：切分类、标签筛选、选中/打开文件、搜索、排序、翻页、刷新 |
+| `ui_action` | 模拟页面操作：切分类、标签筛选、网格/列表切换、选中/打开文件、搜索、排序、翻页、刷新 |
 | `list_files` | 按关键词 / 分类 / 标签 / 类型列出文件，拿到文件 ID |
 | `create_category` | 新建自定义分类或分组 |
 | `update_category` | 改名或修改扩展名 |
@@ -105,6 +105,7 @@ scan_library {}
 
 ```json
 {"action": "set_mode", "mode": "custom:4"}
+{"action": "set_view_mode", "view_mode": "list"}
 {"action": "set_tag_filters", "tag_filters": [1, 2]}
 {"action": "select_file", "file_id": "a1b2c3d4e5f6"}
 {"action": "open_file", "file_id": "a1b2c3d4e5f6"}

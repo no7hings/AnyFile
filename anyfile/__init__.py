@@ -385,6 +385,9 @@ def create_app(root: Path | None = None) -> Flask:
         name = str(payload.get("name") or "").strip()
         if not name:
             return jsonify(ok=False, error="分组名称不能为空"), 400
+        for group in library.db.tag_groups():
+            if group["id"] != group_id and group["name"] == name:
+                return jsonify(ok=False, error="已有同名标签分组"), 409
         if not library.db.rename_tag_group(group_id, name):
             return jsonify(ok=False, error="标签分组不存在"), 404
         return jsonify(ok=True, **tag_payload())
@@ -418,6 +421,9 @@ def create_app(root: Path | None = None) -> Flask:
         changed = False
         name = str(payload.get("name") or "").strip()
         if name:
+            for tag in library.db.tags():
+                if tag["id"] != tag_id and tag["name"] == name:
+                    return jsonify(ok=False, error="已有同名标签"), 409
             if not library.db.rename_tag(tag_id, name):
                 return jsonify(ok=False, error="标签不存在"), 404
             changed = True
@@ -442,21 +448,31 @@ def create_app(root: Path | None = None) -> Flask:
     @app.post("/api/files/<file_id>/tags")
     def api_add_file_tag(file_id: str):
         payload = request.get_json(silent=True) or {}
-        tag_id = payload.get("tag_id")
+        try:
+            tag_id = int(payload.get("tag_id") or 0)
+        except (TypeError, ValueError):
+            return jsonify(ok=False, error="tag_id 必须是整数"), 400
         if not library.get(file_id):
             return jsonify(ok=False, error="文件不存在"), 404
-        if not library.db.add_file_tag(file_id, int(tag_id or 0)):
+        if not library.db.add_file_tag(file_id, tag_id):
             return jsonify(ok=False, error="标签不存在"), 404
         return jsonify(ok=True)
 
     @app.post("/api/files/tags")
     def api_batch_file_tags():
         payload = request.get_json(silent=True) or {}
-        tag_id = int(payload.get("tag_id") or 0)
+        try:
+            tag_id = int(payload.get("tag_id") or 0)
+        except (TypeError, ValueError):
+            return jsonify(ok=False, error="tag_id 必须是整数"), 400
         file_ids = payload.get("file_ids") or []
         assign = bool(payload.get("assign", True))
         if not isinstance(file_ids, list) or not file_ids:
             return jsonify(ok=False, error="没有选中文件"), 400
+        if len(file_ids) > 500:
+            return jsonify(ok=False, error="一次最多处理 500 个文件"), 400
+        if assign and not any(tag["id"] == tag_id for tag in library.db.tags()):
+            return jsonify(ok=False, error="标签不存在"), 404
         updated = 0
         for file_id in file_ids:
             if not isinstance(file_id, str) or not library.get(file_id):

@@ -99,9 +99,11 @@ TOOLS: list[dict] = [
                         "set_mode", "set_tag_filters", "select_file", "open_file",
                         "close_viewer", "set_query", "set_sort", "set_page",
                         "refresh", "open_settings", "set_density", "clear_filters",
+                        "set_view_mode",
                     ],
                 },
                 "mode": {"type": "string", "description": "分类 key，如 all/video/custom:3/custom_group:7/tag:2"},
+                "view_mode": {"type": "string", "enum": ["grid", "list"], "description": "资源视图模式"},
                 "file_id": {"type": "string"},
                 "tag_filters": {"type": "array", "items": {"type": "integer"}},
                 "query": {"type": "string"},
@@ -346,6 +348,7 @@ class Organizer:
         "set_mode", "set_tag_filters", "select_file", "open_file",
         "close_viewer", "set_query", "set_sort", "set_page",
         "refresh", "open_settings", "set_density", "clear_filters",
+        "set_view_mode",
     }
 
     def ui_action(self, arguments: dict) -> dict:
@@ -654,7 +657,13 @@ class Organizer:
             raise ValueError("operations 必须是非空数组")
         if len(operations) > MAX_OPERATIONS:
             raise ValueError(f"一次最多 {MAX_OPERATIONS} 个操作")
-        self.library.scan()
+        # 只有文件归档需要文件 ID；纯标签/分组操作不应触发全库扫描。
+        if any(
+            isinstance(operation, dict)
+            and operation.get("action") in {"assign_category", "assign_tag"}
+            for operation in operations
+        ):
+            self.library.scan()
         errors = self._validate(operations)
         if errors:
             return {"ok": False, "dry_run": dry_run, "errors": errors}

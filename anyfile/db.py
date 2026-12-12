@@ -137,6 +137,7 @@ class Database:
                 "UPDATE ui_commands SET status = 'pending' WHERE status = 'processing'"
             )
             self._conn.commit()
+        self.prune_history()
         if had_database:
             self._backup_startup()
 
@@ -172,6 +173,21 @@ class Database:
                 "INSERT INTO change_log(created_at) VALUES (CAST(strftime('%s','now') AS REAL))"
             )
             self._conn.commit()
+
+    def prune_history(self, keep_changes: int = 5000, command_days: int = 7) -> None:
+        """删除过期的 revision 和已完成的 UI 命令，避免数据库无限增长。"""
+        cutoff = time.time() - max(1, command_days) * 86400
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT id FROM change_log ORDER BY id DESC LIMIT 1 OFFSET ?",
+                (max(1, keep_changes),),
+            ).fetchone()
+            if row is not None:
+                self._conn.execute("DELETE FROM change_log WHERE id < ?", (row["id"],))
+            self._conn.execute(
+                "DELETE FROM ui_commands WHERE status IN ('done', 'error') AND updated_at < ?",
+                (cutoff,),
+            )
 
     def enqueue_ui_command(self, action: str, args: dict) -> int:
         with self._lock, self._conn:
@@ -211,6 +227,7 @@ class Database:
                     command_id,
                 ),
             )
+        self.prune_history()
 
     def ui_command_status(self, command_id: int) -> dict | None:
         with self._lock:

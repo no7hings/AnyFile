@@ -970,8 +970,8 @@ html[data-theme="light"] .more-toggle:hover {
 }
 
 .view-switch .icon-btn {
-  width: 26px;
-  height: 26px;
+  width: var(--control-h);
+  height: var(--control-h);
 }
 
 .view-switch .icon-btn .icon {
@@ -1018,7 +1018,7 @@ html[data-theme="light"] .more-toggle:hover {
 
 .list-row.selected {
   background: var(--surface-5);
-  box-shadow: inset 3px 0 0 var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .list-row[draggable="true"] {
@@ -1079,6 +1079,38 @@ html[data-theme="light"] .more-toggle:hover {
   color: #f4f1fa;
   font-size: 10px;
   line-height: 1.35;
+}
+
+.list-play-hit {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.58);
+  color: #ffffff;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  transition: opacity 0.16s ease, background 0.16s ease;
+}
+
+.list-play-hit .icon {
+  width: 17px;
+  height: 17px;
+}
+
+.list-row:hover .list-play-hit,
+.list-play-hit:focus-visible {
+  opacity: 1;
+}
+
+.list-play-hit:hover {
+  background: rgba(184, 169, 221, 0.88);
 }
 
 .list-main {

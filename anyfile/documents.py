@@ -10,6 +10,8 @@ from pathlib import Path
 MAX_TEXT = 2 * 1024 * 1024
 MAX_ROWS = 2000
 MAX_COLUMNS = 60
+MAX_ZIP_ENTRY = 16 * 1024 * 1024
+MAX_ZIP_TOTAL = 48 * 1024 * 1024
 
 TEXT_EXTENSIONS = {
     "txt", "md", "markdown", "log", "json", "js", "mjs", "ts", "tsx",
@@ -35,6 +37,14 @@ def _clip(text: str) -> tuple[str, bool]:
     return text, False
 
 
+def _safe_read(archive: zipfile.ZipFile, name: str, budget: list[int]) -> bytes:
+    info = archive.getinfo(name)
+    if info.file_size > MAX_ZIP_ENTRY or info.file_size > budget[0]:
+        raise ValueError("文档内容过大，已停止解析")
+    budget[0] -= info.file_size
+    return archive.read(name)
+
+
 def _decode_text(raw: bytes) -> str:
     for encoding in ("utf-8-sig", "utf-8", "gb18030", "big5", "latin-1"):
         try:
@@ -48,13 +58,16 @@ def _read_text(path: Path) -> dict:
     size = path.stat().st_size
     with path.open("rb") as handle:
         raw = handle.read(MAX_TEXT)
+    if b"\x00" in raw[:4096]:
+        raise ValueError("文件包含二进制内容，不能按文本预览")
     text, clipped = _clip(_decode_text(raw))
     return {"text": text, "truncated": clipped or size > MAX_TEXT, "meta": {"bytes": size}}
 
 
 def _docx(path: Path) -> dict:
     with zipfile.ZipFile(path) as archive:
-        root = ET.fromstring(archive.read("word/document.xml"))
+        budget = [MAX_ZIP_TOTAL]
+        root = ET.fromstring(_safe_read(archive, "word/document.xml", budget))
     paragraphs = []
     for paragraph in root.iter(f"{{{_W}}}p"):
         value = "".join(node.text or "" for node in paragraph.iter(f"{{{_W}}}t"))
@@ -66,6 +79,7 @@ def _docx(path: Path) -> dict:
 
 def _pptx(path: Path) -> dict:
     with zipfile.ZipFile(path) as archive:
+        budget = [MAX_ZIP_TOTAL]
         names = [
             name
             for name in archive.namelist()
@@ -74,7 +88,7 @@ def _pptx(path: Path) -> dict:
         names.sort(key=lambda name: int(re.search(r"(\d+)", name).group(1)))
         blocks = []
         for index, name in enumerate(names, 1):
-            root = ET.fromstring(archive.read(name))
+            root = ET.fromstring(_safe_read(archive, name, budget))
             values = [node.text or "" for node in root.iter(f"{{{_A}}}t")]
             body = "\n".join(value for value in values if value.strip())
             if body:
@@ -85,18 +99,19 @@ def _pptx(path: Path) -> dict:
 
 def _xlsx(path: Path) -> dict:
     with zipfile.ZipFile(path) as archive:
+        budget = [MAX_ZIP_TOTAL]
         shared = []
         if "xl/sharedStrings.xml" in archive.namelist():
-            root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
+            root = ET.fromstring(_safe_read(archive, "xl/sharedStrings.xml", budget))
             for item in root.iter(f"{{{_S}}}si"):
                 shared.append("".join(node.text or "" for node in item.iter(f"{{{_S}}}t")))
 
         sheet_names = []
         rel_targets = {}
         if "xl/workbook.xml" in archive.namelist():
-            workbook = ET.fromstring(archive.read("xl/workbook.xml"))
+            workbook = ET.fromstring(_safe_read(archive, "xl/workbook.xml", budget))
             if "xl/_rels/workbook.xml.rels" in archive.namelist():
-                rels = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+                rels = ET.fromstring(_safe_read(archive, "xl/_rels/workbook.xml.rels", budget))
                 for rel in rels.iter(f"{{{_PKG}}}Relationship"):
                     rel_targets[rel.get("Id", "")] = rel.get("Target", "")
             for sheet in workbook.iter(f"{{{_S}}}sheet"):
@@ -112,7 +127,7 @@ def _xlsx(path: Path) -> dict:
                 target = "xl/" + target
             if target not in archive.namelist():
                 continue
-            root = ET.fromstring(archive.read(target))
+            root = ET.fromstring(_safe_read(archive, target, budget))
             rows = []
             for row in root.iter(f"{{{_S}}}row"):
                 values = {}

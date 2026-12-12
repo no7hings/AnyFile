@@ -4064,7 +4064,9 @@ class TagGroupSection(QWidget):
     def __init__(self, group: dict | None, drop_handler, parent=None):
         super().__init__(parent)
         self.group = dict(group) if group else None
+        self.drop_handler = drop_handler
         self.setObjectName("tagGroupSection")
+        self.setAcceptDrops(True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 1, 0, 2)
         layout.setSpacing(2)
@@ -4075,6 +4077,37 @@ class TagGroupSection(QWidget):
         self.body.setObjectName("tagGroupBody")
         self.flow = FlowLayout(self.body, margin=2, spacing=6)
         layout.addWidget(self.body)
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(TagChip.TAG_MIME):
+            self.header._set_drag_active(True)
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(TagChip.TAG_MIME):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event) -> None:  # noqa: N802
+        self.header._set_drag_active(False)
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        self.header._set_drag_active(False)
+        if not event.mimeData().hasFormat(TagChip.TAG_MIME):
+            event.ignore()
+            return
+        raw = bytes(event.mimeData().data(TagChip.TAG_MIME)).decode("ascii", "ignore")
+        try:
+            tag_id = int(raw)
+        except ValueError:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        self.drop_handler(tag_id, (self.group or {}).get("id"))
 
 
 class CategoryTree(QTreeWidget):
@@ -4225,12 +4258,16 @@ class CategoryTree(QTreeWidget):
 class SidebarSplitterHandle(QSplitterHandle):
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
+        palette = self.palette()
         hovered = self.underMouse()
-        painter.fillRect(self.rect(), QColor("#242424" if hovered else "#1f1f1f"))
-        painter.fillRect(
-            QRect(0, 0, self.width(), 1),
-            QColor("#4a415f" if hovered else "#333333"),
+        background = (
+            palette.color(QPalette.Button) if hovered else palette.color(QPalette.Window)
         )
+        line = (
+            palette.color(QPalette.Highlight) if hovered else palette.color(QPalette.Mid)
+        )
+        painter.fillRect(self.rect(), background)
+        painter.fillRect(QRect(0, 0, self.width(), 1), line)
 
 
 class SidebarSplitter(QSplitter):
@@ -4641,7 +4678,7 @@ class AnyFileWindow(QMainWindow):
             QMessageBox.warning(self, "操作失败", str(exc))
             return
         self.run_js("window.anyfile && window.anyfile.reloadQuickViews()")
-        self.statusBar().showMessage("已更新快速查看", 2500)
+        self._notify("已更新快速查看")
 
     def _fetch_tags(self) -> list[dict]:
         try:
@@ -4733,12 +4770,20 @@ class AnyFileWindow(QMainWindow):
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            urllib.request.urlopen(request, timeout=6).read()
+            response = urllib.request.urlopen(request, timeout=6).read()
+            payload = json.loads(response.decode("utf-8"))
         except Exception as exc:  # noqa: BLE001
             QMessageBox.warning(self, "新建分组失败", str(exc))
             return
         self._rebuild_tags()
         self.run_js("window.anyfile && window.anyfile.reloadTags()")
+        group_id = None
+        for group in payload.get("groups") or []:
+            if group.get("name") == name.strip():
+                group_id = group.get("id")
+                break
+        self._notify("分组已创建，接着添加第一个标签")
+        self.add_tag_dialog(group_id)
 
     def _tag_group_menu(self, group: dict, button: TagGroupHeader, position) -> None:
         menu = QMenu(self)
@@ -4901,7 +4946,7 @@ class AnyFileWindow(QMainWindow):
             return
         self._rebuild_tags()
         self.run_js("window.anyfile && window.anyfile.reloadTags()")
-        self.statusBar().showMessage("标签已重命名", 2500)
+        self._notify("标签已重命名")
 
     def rename_basic_category(self, item: QTreeWidgetItem) -> None:
         kind = item.data(0, Qt.UserRole)
@@ -4925,7 +4970,7 @@ class AnyFileWindow(QMainWindow):
             return
         self._rebuild_categories()
         self.run_js("window.anyfile && window.anyfile.reloadBasicLabels()")
-        self.statusBar().showMessage("基础分类已重命名", 2500)
+        self._notify("基础分类已重命名")
 
     def rename_category(self, item: QTreeWidgetItem) -> None:
         node_id = item.data(0, Qt.UserRole + 5)
@@ -4949,9 +4994,9 @@ class AnyFileWindow(QMainWindow):
             return
         self._rebuild_categories()
         self.run_js("window.anyfile && window.anyfile.reloadCategories()")
-        self.statusBar().showMessage("分类已重命名", 2500)
+        self._notify("分类已重命名")
 
-    def add_tag_dialog(self) -> None:
+    def add_tag_dialog(self, group_id: int | None = None) -> None:
         name, ok = QInputDialog.getText(self, "新建标签", "标签名称：")
         if not ok or not name.strip():
             return
@@ -4959,8 +5004,14 @@ class AnyFileWindow(QMainWindow):
         groups = self._fetch_tag_groups()
         if groups:
             options = ["未分组"] + [group.get("name", "") for group in groups]
+            selected = 0
+            if group_id is not None:
+                for index, group in enumerate(groups, 1):
+                    if group.get("id") == group_id:
+                        selected = index
+                        break
             choice, chosen = QInputDialog.getItem(
-                self, "新建标签", "标签分组：", options, 0, False
+                self, "新建标签", "标签分组：", options, selected, False
             )
             if not chosen:
                 return
@@ -4982,7 +5033,7 @@ class AnyFileWindow(QMainWindow):
             return
         self._rebuild_tags()
         self.run_js("window.anyfile && window.anyfile.reloadTags()")
-        self.statusBar().showMessage("已新建标签", 2500)
+        self._notify("已新建标签")
 
     def delete_tag(self, tag: dict) -> None:
         dialog = QMessageBox(self)
@@ -5008,7 +5059,7 @@ class AnyFileWindow(QMainWindow):
             return
         self._rebuild_tags()
         self.run_js("window.anyfile && window.anyfile.reloadTags()")
-        self.statusBar().showMessage("已删除标签", 2500)
+        self._notify("已删除标签")
 
     def _update_file_tags(self, file_ids: list[str], tag_id: int, checked: bool) -> None:
         try:
@@ -5025,7 +5076,7 @@ class AnyFileWindow(QMainWindow):
             QMessageBox.warning(self, "操作失败", str(exc))
             return
         self.run_js("window.anyfile && window.anyfile.reloadTags()")
-        self.statusBar().showMessage(f"已更新 {len(file_ids)} 个文件的标签", 2500)
+        self._notify(f"已更新 {len(file_ids)} 个文件的标签")
 
     def _collect_group_nodes(self, nodes: list[dict] | None = None) -> list[dict]:
         if nodes is None:
@@ -5272,7 +5323,7 @@ class AnyFileWindow(QMainWindow):
             return
         self._last_selected = ""
         self.run_js("window.anyfile && window.anyfile.refresh()")
-        self.statusBar().showMessage("别名已更新", 2500)
+        self._notify("别名已更新")
 
     def _delete_file(self, item: dict) -> None:
         answer = QMessageBox.question(
@@ -5307,7 +5358,7 @@ class AnyFileWindow(QMainWindow):
         self._last_selected = ""
         self.detail.clear()
         self.run_js("window.anyfile && window.anyfile.refresh()")
-        self.statusBar().showMessage("文件已移到回收站", 3000)
+        self._notify("文件已移到回收站")
 
     def _category_options(self) -> list[tuple[int, str]]:
         options: list[tuple[int, str]] = []
@@ -5335,17 +5386,17 @@ class AnyFileWindow(QMainWindow):
             QMessageBox.warning(self, "操作失败", str(exc))
             return
         self.run_js("window.anyfile && window.anyfile.reloadCategories()")
-        self.statusBar().showMessage(f"已更新 {len(file_ids)} 个文件的分类", 2500)
+        self._notify(f"已更新 {len(file_ids)} 个文件的分类")
 
     def _copy_path(self, item: dict) -> None:
         QApplication.clipboard().setText(item.get("path", ""))
-        self.statusBar().showMessage("已复制路径", 2500)
+        self._notify("已复制路径")
 
     def _copy_file(self, item: dict) -> None:
         if copy_file_to_clipboard(item.get("path", "")):
-            self.statusBar().showMessage("已复制文件，可在资源管理器粘贴", 3000)
+            self._notify("已复制文件，可在资源管理器粘贴")
         else:
-            self.statusBar().showMessage("复制文件失败", 3000)
+            self._notify("复制文件失败")
 
     def _reveal_item(self, item: dict) -> None:
         try:
@@ -5353,9 +5404,9 @@ class AnyFileWindow(QMainWindow):
                 f"{self.base_url}/api/reveal/{item['id']}", method="POST", data=b""
             )
             urllib.request.urlopen(request, timeout=5).read()
-            self.statusBar().showMessage("已在资源管理器中显示", 2500)
+            self._notify("已在资源管理器中显示")
         except Exception:  # noqa: BLE001
-            self.statusBar().showMessage("无法打开所在文件夹", 2500)
+            self._notify("无法打开所在文件夹")
 
     def _build_detail(self) -> None:
         self.detail = DetailPanel(self)
@@ -5460,6 +5511,8 @@ class AnyFileWindow(QMainWindow):
         self.basic_group.setData(0, Qt.UserRole + 1, counts.get("all", 0))
         for chip in self.tag_chips:
             count = counts.get(f"tag:{chip['id']}", 0)
+            if chip.get("count") == count:
+                continue
             chip["count"] = count
             chip["button"].setText(f"# {chip['name']}  {count}")
             chip["button"].setToolTip(f"#{chip['name']} · {count} 个文件")
@@ -5620,15 +5673,15 @@ class AnyFileWindow(QMainWindow):
         if errors:
             QMessageBox.warning(self, "部分分类移动失败", "\n".join(errors[:5]))
         elif moved:
-            self.statusBar().showMessage(f"已移动 {moved} 个分类", 2500)
-        self.statusBar().showMessage("已移动分类", 2500)
+            self._notify(f"已移动 {moved} 个分类")
+        self._notify("已移动分类")
 
     def _handle_category_drop(self, file_ids: list[str], key: str, is_group: bool, node_id) -> None:
         if is_group:
-            self.statusBar().showMessage("请拖到具体分类，而不是分组", 3000)
+            self._notify("请拖到具体分类，而不是分组")
             return
         if not key.startswith("custom:") or node_id is None:
-            self.statusBar().showMessage("基础分类按扩展名自动归类，请拖到自定义分类", 3500)
+            self._notify("基础分类按扩展名自动归类，请拖到自定义分类")
             return
         try:
             request = urllib.request.Request(
@@ -5644,7 +5697,7 @@ class AnyFileWindow(QMainWindow):
         self.run_js(
             "window.anyfile && (window.anyfile.reloadCategories(), window.anyfile.refresh())"
         )
-        self.statusBar().showMessage(f"已把 {len(file_ids)} 个文件添加到分类", 3000)
+        self._notify(f"已把 {len(file_ids)} 个文件添加到分类")
 
     def _activate_category(self, item: QTreeWidgetItem) -> None:
         key = item.data(0, Qt.UserRole)
@@ -5757,6 +5810,17 @@ class AnyFileWindow(QMainWindow):
     def run_js(self, script: str) -> None:
         self.view.page().runJavaScript(script)
 
+    def _notify(self, message: str) -> None:
+        """桌面操作提示送到网页 Toast；状态栏已隐藏，不再作为反馈入口。"""
+        try:
+            self.run_js(
+                "window.anyfile && window.anyfile.toast("
+                + json.dumps(str(message), ensure_ascii=False)
+                + ")"
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
     def apply_theme(self, theme: str) -> None:
         self.theme = "light" if theme == "light" else "dark"
         app = QApplication.instance()
@@ -5800,7 +5864,7 @@ class AnyFileWindow(QMainWindow):
             message = f"已用{label}打开" if data.get("ok") else "打开失败"
         except Exception:  # noqa: BLE001
             message = "打开失败，服务可能已停止"
-        self.statusBar().showMessage(message, 3000)
+        self._notify(message)
 
     def reveal_current(self) -> None:
         self._post_current("reveal")
@@ -5808,7 +5872,7 @@ class AnyFileWindow(QMainWindow):
     def copy_current_path(self) -> None:
         if self.detail._current:
             QApplication.clipboard().setText(self.detail._current.get("path", ""))
-            self.statusBar().showMessage("已复制路径", 2500)
+            self._notify("已复制路径")
 
     def _post_current(self, action: str) -> None:
         current = self.detail._current
@@ -5823,15 +5887,15 @@ class AnyFileWindow(QMainWindow):
             message = "操作完成" if data.get("ok") else "操作失败"
         except Exception:  # noqa: BLE001 - 桌面端只需提示
             message = "操作失败，服务可能已停止"
-        self.statusBar().showMessage(message, 3000)
+        self._notify(message)
 
     def window_open_folder(self) -> None:
         try:
             request = urllib.request.Request(f"{self.base_url}/api/open-folder", method="POST", data=b"")
             urllib.request.urlopen(request, timeout=4).read()
-            self.statusBar().showMessage("已打开资源文件夹", 3000)
+            self._notify("已打开资源文件夹")
         except Exception:  # noqa: BLE001
-            self.statusBar().showMessage("无法打开资源文件夹", 3000)
+            self._notify("无法打开资源文件夹")
 
     def add_root_dialog(self) -> None:
         start = str(self.root) if self.root.exists() else str(Path.home())
@@ -5856,7 +5920,7 @@ class AnyFileWindow(QMainWindow):
             self._last_selected = ""
             self.detail.clear()
             self.run_js("window.anyfile && window.anyfile.refresh()")
-            self.statusBar().showMessage("已添加资源目录", 3000)
+            self._notify("已添加资源目录")
         else:
             QMessageBox.warning(self, "添加失败", data.get("error", "无法添加该目录"))
 

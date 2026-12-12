@@ -304,6 +304,15 @@
               <svg class="icon"><use :href="'#i-' + item.kind"></use></svg>
             </div>
             <span class="list-badge" v-if="item.duration && item.kind !== 'image'">{{ fmtDuration(item.duration) }}</span>
+            <button
+              v-if="item.kind === 'video'"
+              class="list-play-hit"
+              type="button"
+              :aria-label="'播放 ' + item.name"
+              @click.stop="open(item)"
+            >
+              <svg class="icon"><use href="#i-play"></use></svg>
+            </button>
           </div>
 
           <div class="list-main">

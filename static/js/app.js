@@ -395,6 +395,7 @@ createApp({
         }
       },
       refresh: () => this.load(true),
+      toast: (message) => this.showToast(String(message || "")),
       close: () => this.close(),
       setMuted: (value) => this.setMuted(value),
       setTheme: (theme) => this.setTheme(theme),
@@ -741,7 +742,6 @@ createApp({
         });
         if (!response.ok) throw new Error(`服务器返回 ${response.status}`);
         const data = await response.json();
-        const selectedId = this.selected?.id;
         const currentId = this.current?.id;
         const previousItems = new Map(this.items.map((item) => [item.id, item]));
         const incomingItems = Array.isArray(data.items) ? data.items : [];
@@ -763,7 +763,6 @@ createApp({
           this.selected = null;
         }
         this.roots = Array.isArray(data.roots) ? data.roots : [];
-        this.selected = selectedId ? this.items.find((item) => item.id === selectedId) || null : null;
         this.current = currentId ? this.items.find((item) => item.id === currentId) || null : null;
         if (!this.current) document.body.classList.remove("no-scroll");
         this.library = {
@@ -869,6 +868,12 @@ createApp({
         this.page = 1;
         this.mode = mode;
         return { mode: this.mode };
+      }
+      if (action === "set_view_mode") {
+        const mode = String(args.view_mode || "");
+        if (!["grid", "list"].includes(mode)) throw new Error("无效视图模式");
+        this.setViewMode(mode);
+        return { view_mode: this.viewMode };
       }
       if (action === "set_tag_filters") {
         const values = Array.isArray(args.tag_filters) ? args.tag_filters : [];
@@ -1531,6 +1536,11 @@ createApp({
 
     onWheel(event) {
       if (!event.ctrlKey) return;
+      if (this.viewMode !== "grid" || this.settingsOpen || this.current) return;
+      const target = event.target;
+      if (target && target.closest && target.closest("input, textarea, select, [contenteditable='true']")) {
+        return;
+      }
       event.preventDefault();
       const step = event.deltaY > 0 ? -20 : 20;
       this.density = Math.min(560, Math.max(180, this.density + step));
