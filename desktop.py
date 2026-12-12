@@ -2839,7 +2839,8 @@ class PlayerWindow(QDialog):
         stage_h = max(1, self.video_stage.height())
         zoom = min(5.0, max(0.25, self._video_zoom))
         self.video.setGeometry(0, 0, stage_w, stage_h)
-        self.video.setSceneRect(0, 0, stage_w, stage_h)
+        # 场景四周留出一屏余量，100% 缩放时中键也能真正移动画面。
+        self.video.setSceneRect(-stage_w, -stage_h, stage_w * 3, stage_h * 3)
         self.video_item.setSize(QSizeF(stage_w, stage_h))
         self.video.resetTransform()
         self.video.scale(zoom, zoom)
