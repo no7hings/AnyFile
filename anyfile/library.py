@@ -28,6 +28,7 @@ from .config import (
     THUMBNAIL_KINDS,
     extension_of,
     kind_for,
+    media_root_from_env,
     mime_for,
 )
 from .db import Database
@@ -197,10 +198,19 @@ def _windows_reveal(path: Path) -> bool:
 class Library:
     """管理多个资源目录下的文件索引。"""
 
-    def __init__(self, root: Path | None = None, thumbnail_width: int = 480, probe_workers: int = 6, thumb_workers: int = 4):
+    def __init__(
+        self,
+        root: Path | None = None,
+        thumbnail_width: int = 480,
+        probe_workers: int = 6,
+        thumb_workers: int = 4,
+        data_dir: Path | None = None,
+        seed_root: bool = True,
+    ):
         self.default_root = Path(root).expanduser().resolve() if root else media_root_from_env()
         self.thumbnail_width = thumbnail_width
-        cache_dir = ensure_data_dir()
+        cache_dir = Path(data_dir).expanduser() if data_dir is not None else ensure_data_dir()
+        self.data_dir = cache_dir
         self.thumbs_dir = cache_dir / "thumbs"
         self.previews_dir = cache_dir / "previews"
         self.previews_dir.mkdir(parents=True, exist_ok=True)
@@ -208,7 +218,7 @@ class Library:
         self.db = Database(cache_dir / "anyfile.db")
         self._basic_categories = self._load_basic_categories()
         self._basic_map = {item["key"]: item for item in self._basic_categories}
-        self._roots = self._load_roots()
+        self._roots = self._load_roots(seed=seed_root)
 
         self._probe_pool = ThreadPoolExecutor(max_workers=probe_workers, thread_name_prefix="probe")
         self._progress_lock = threading.Lock()
@@ -230,6 +240,20 @@ class Library:
         self._items: list[dict] = []
         self._index: dict[str, dict] = {}
         self._scanned_at = 0.0
+
+    def close(self) -> None:
+        """关闭线程池和 SQLite 连接；切换空间时使用。"""
+        for pool_name in ("_probe_pool", "_thumb_pool"):
+            pool = getattr(self, pool_name, None)
+            if pool is not None:
+                try:
+                    pool.shutdown(wait=False, cancel_futures=True)
+                except TypeError:
+                    pool.shutdown(wait=False)
+        try:
+            self.db.close()
+        except Exception:  # noqa: BLE001
+            pass
 
     # ------------------------------------------------------------------ 扫描
 
@@ -845,8 +869,13 @@ class Library:
             return False
         try:
             resolved = path.resolve()
-            if resolved in PRIVATE_DIRS or resolved == data_dir():
+            if resolved in PRIVATE_DIRS:
                 return False
+            try:
+                if resolved == data_dir() or resolved.is_relative_to(data_dir()):
+                    return False
+            except (OSError, ValueError):
+                pass
         except OSError:
             return False
         return True

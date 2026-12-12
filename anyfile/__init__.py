@@ -15,6 +15,7 @@ from flask import Flask, Response, abort, jsonify, request, send_file, send_from
 from .config import ASSET_DIR, KIND_LABELS, data_dir, media_root_from_env
 from .documents import DOCUMENT_EXTENSIONS, extract_document
 from .library import Library, placeholder_svg
+from .spaces import SpaceManager
 
 
 def origin_allowed(origin: str | None, host: str, fetch_site: str | None) -> bool:
@@ -108,10 +109,7 @@ def create_app(root: Path | None = None) -> Flask:
         return jsonify(ok=False, error="拒绝跨站请求"), 403
 
     media_root = Path(root).expanduser().resolve() if root else media_root_from_env()
-    library = Library(media_root)
-    library.ensure_root()
-    if root is not None:
-        library.add_root(Path(root).expanduser().resolve())
+    library = SpaceManager(initial_root=media_root)
     app.extensions["library"] = library
 
     from .agent import create_agent_api
@@ -197,6 +195,39 @@ def create_app(root: Path | None = None) -> Flask:
             exists=library.root.is_dir(),
             data_dir=str(data_dir()),
             mcp="/mcp",
+        )
+
+    @app.get("/api/spaces")
+    def api_spaces():
+        return jsonify(
+            ok=True,
+            spaces=library.list_spaces(),
+            active=library.active_id,
+            active_name=library.active_name(),
+        )
+
+    @app.post("/api/spaces")
+    def api_create_space():
+        payload = request.get_json(silent=True) or {}
+        try:
+            space = library.create_space(str(payload.get("name") or ""))
+        except ValueError as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+        return jsonify(ok=True, space=space, spaces=library.list_spaces())
+
+    @app.post("/api/spaces/<space_id>/activate")
+    def api_activate_space(space_id: str):
+        try:
+            space = library.activate(space_id)
+        except KeyError:
+            return jsonify(ok=False, error="空间不存在"), 404
+        except ValueError as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+        return jsonify(
+            ok=True,
+            space=space,
+            spaces=library.list_spaces(),
+            active_name=library.active_name(),
         )
 
     @app.get("/api/files")
@@ -570,7 +601,10 @@ def create_app(root: Path | None = None) -> Flask:
         path = Path(raw).expanduser()
         if not path.is_dir():
             return jsonify(ok=False, error="目录不存在或不可访问"), 400
-        library.add_root(path, payload.get("filter"), bool(payload.get("dedupe")))
+        try:
+            library.add_root(path, payload.get("filter"), bool(payload.get("dedupe")))
+        except ValueError as exc:
+            return jsonify(ok=False, error=str(exc)), 409
         return jsonify(ok=True, roots=library.roots_payload())
 
     @app.put("/api/roots/<int:root_id>")

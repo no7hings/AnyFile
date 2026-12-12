@@ -226,6 +226,9 @@ QLabel#detailPath { color: #b9b9c0; font-size: 11px; }
 QLabel#detailEmpty { color: #8f8f96; font-size: 12px; }
 QWidget#dockTitleBar { background: #1f1f1f; }
 QLabel#dockTitleLabel { color: #b9b9c0; font-size: 12px; }
+QToolButton#dockTitleSpace { background: transparent; border: none; color: #d2d2d6; font-size: 12px; padding: 2px 4px; border-radius: 3px; }
+QToolButton#dockTitleSpace:hover { background: rgba(184,169,221,0.12); color: #ffffff; }
+QToolButton#dockTitleSpace::menu-indicator { image: none; width: 0; height: 0; }
 QToolButton#dockTitleButton { border: none; background: transparent; color: #8f8f96; font-size: 13px; min-width: 20px; min-height: 20px; border-radius: 4px; }
 QToolButton#dockTitleButton:hover { background: rgba(255,255,255,0.07); color: #ffffff; }
 QToolButton#detailMenu, QToolButton#dockMenu { background: transparent; border: none; border-radius: 4px; color: #b9b9c0; font-size: 16px; padding: 0 6px; min-width: 24px; min-height: 22px; }
@@ -632,7 +635,13 @@ class CategoryDelegate(QStyledItemDelegate):
 class DockTitleBar(QWidget):
     """详情面板的自定义标题栏：标题、更多操作、关闭按钮。"""
 
-    def __init__(self, dock: QDockWidget, title: str, menu_button: QToolButton):
+    def __init__(
+        self,
+        dock: QDockWidget,
+        title: str,
+        menu_button: QToolButton,
+        title_button: QToolButton | None = None,
+    ):
         super().__init__()
         self.setObjectName("dockTitleBar")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -641,9 +650,12 @@ class DockTitleBar(QWidget):
         layout.setContentsMargins(18, 2, 10, 2)
         layout.setSpacing(4)
 
-        label = QLabel(title)
-        label.setObjectName("dockTitleLabel")
-        layout.addWidget(label)
+        if title_button is not None:
+            layout.addWidget(title_button)
+        else:
+            label = QLabel(title)
+            label.setObjectName("dockTitleLabel")
+            layout.addWidget(label)
         layout.addStretch(1)
         layout.addWidget(menu_button)
 
@@ -4400,6 +4412,7 @@ class AnyFileWindow(QMainWindow):
         self.view.loadFinished.connect(self._on_load_finished)
 
         self._build_sidebar()
+        self._refresh_space_name()
         self._build_detail()
         self._build_menus()
         self._build_statusbar()
@@ -4540,16 +4553,120 @@ class AnyFileWindow(QMainWindow):
         self.sidebar_menu.addAction("打开资源文件夹", self.window_open_folder)
         self.sidebar_menu_button.setMenu(self.sidebar_menu)
 
+        self.space_button = QToolButton(self)
+        self.space_button.setObjectName("dockTitleSpace")
+        self._space_name = "默认空间"
+        self.space_button.setText("默认空间  ▾")
+        self.space_button.setToolTip("切换空间")
+        self.space_button.setCursor(Qt.PointingHandCursor)
+        self.space_button.setPopupMode(QToolButton.InstantPopup)
+        self.space_menu = QMenu(self.space_button)
+        self.space_menu.aboutToShow.connect(self._fill_space_menu)
+        self.space_button.setMenu(self.space_menu)
+
         self.sidebar_dock = QDockWidget("分类", self)
         self.sidebar_dock.setObjectName("sidebarDock")
         self.sidebar_dock.setWidget(panel)
-        self.sidebar_dock.setTitleBarWidget(DockTitleBar(self.sidebar_dock, "分类", self.sidebar_menu_button))
+        self.sidebar_dock.setTitleBarWidget(
+            DockTitleBar(
+                self.sidebar_dock,
+                "分类",
+                self.sidebar_menu_button,
+                self.space_button,
+            )
+        )
         self.sidebar_dock.setMinimumWidth(190)
         self.sidebar_dock.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
         self.sidebar_dock.setFeatures(
             QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable | QDockWidget.DockWidgetClosable
         )
         self.addDockWidget(Qt.LeftDockWidgetArea, self.sidebar_dock)
+
+    def _set_space_name(self, name: str) -> None:
+        name = str(name or "默认空间")
+        self._space_name = name
+        self.space_button.setText(f"{name}  ▾")
+        self.space_button.setToolTip(f"当前空间：{name}；点击切换")
+
+    def _fetch_spaces(self) -> dict:
+        try:
+            with urllib.request.urlopen(f"{self.base_url}/api/spaces", timeout=5) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except Exception:  # noqa: BLE001
+            return {"spaces": [], "active": "default", "active_name": "默认空间"}
+
+    def _refresh_space_name(self) -> None:
+        data = self._fetch_spaces()
+        name = str(data.get("active_name") or "默认空间")
+        if hasattr(self, "space_button"):
+            self._set_space_name(name)
+
+    def _fill_space_menu(self) -> None:
+        data = self._fetch_spaces()
+        spaces = data.get("spaces") or []
+        active = str(data.get("active") or "default")
+        self._set_space_name(str(data.get("active_name") or "默认空间"))
+        self.space_menu.clear()
+        for space in spaces:
+            action = self.space_menu.addAction(str(space.get("name") or ""))
+            action.setCheckable(True)
+            action.setChecked(space.get("id") == active)
+            action.triggered.connect(
+                lambda _checked=False, space_id=space.get("id"): self.activate_space(space_id)
+            )
+        if spaces:
+            self.space_menu.addSeparator()
+        self.space_menu.addAction("新建空间…", self.create_space_dialog)
+
+    def activate_space(self, space_id: str) -> None:
+        if not space_id:
+            return
+        try:
+            request = urllib.request.Request(
+                f"{self.base_url}/api/spaces/{space_id}/activate",
+                data=b"",
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=8) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "切换空间失败", str(exc))
+            return
+        self._set_space_name(str(data.get("active_name") or "默认空间"))
+        self._active_tag_ids.clear()
+        self._category_revision = None
+        self._tag_revision = None
+        self._content_revision = None
+        self._last_mode = ""
+        self._last_selected = ""
+        self._pending_mode = None
+        self._pending_at = 0.0
+        if hasattr(self, "detail"):
+            self.detail.clear()
+        self._rebuild_categories()
+        self._rebuild_tags()
+        self.run_js("window.anyfile && window.anyfile.reloadSpace()")
+        self._notify(f"已切换到空间：{self._space_name}")
+
+    def create_space_dialog(self) -> None:
+        name, ok = QInputDialog.getText(self, "新建空间", "空间名称：")
+        if not ok or not name.strip():
+            return
+        try:
+            request = urllib.request.Request(
+                f"{self.base_url}/api/spaces",
+                data=json.dumps({"name": name.strip()}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=8) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "新建空间失败", str(exc))
+            return
+        space = data.get("space") or {}
+        if space.get("id"):
+            self.activate_space(str(space["id"]))
 
     def _fetch_basic_categories(self) -> list[dict]:
         try:
@@ -5716,6 +5833,15 @@ class AnyFileWindow(QMainWindow):
             if nonce != self._last_settings_nonce:
                 self._last_settings_nonce = nonce
                 QTimer.singleShot(0, self.open_settings)
+
+        space_name = state.get("spaceName")
+        if (
+            isinstance(space_name, str)
+            and space_name
+            and hasattr(self, "space_button")
+            and getattr(self, "_space_name", "") != space_name
+        ):
+            self._set_space_name(space_name)
 
         muted = bool(state.get("muted"))
         if muted != self._muted or (hasattr(self, "mute_action") and self.mute_action.isChecked() != muted):

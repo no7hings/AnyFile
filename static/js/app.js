@@ -73,6 +73,9 @@ createApp({
       basicLabels: {},
       basicCategories: [],
       tagFilters: [],
+      spaces: [],
+      activeSpaceId: "default",
+      activeSpaceName: "默认空间",
       roots: [],
       settingsOpen: false,
       settingsRequest: null,
@@ -408,6 +411,36 @@ createApp({
       },
       toggleTag: (id, checked) => this.toggleTag(id, checked),
       setNote: (id, note) => this.setNote(id, note),
+      reloadSpace: async () => {
+        if (this.current) this.close();
+        this.mode = "all";
+        this.tagFilters = [];
+        this.query = "";
+        this.queryInput = "";
+        this.page = 1;
+        this.selected = null;
+        this.selectedIds = [];
+        this.savedSelectedId = "";
+        this.savedPage = 1;
+        this.savedScrollY = 0;
+        this.settingsOpen = false;
+        this.contentRevision = 0;
+        this.categoryRevision = "";
+        this.tagRevision = "";
+        document.body.classList.remove("no-scroll");
+        await this.loadSpaces();
+        await this.loadCategories();
+        await this.loadTags();
+        await this.loadBasicLabels();
+        await this.loadQuickViews();
+        await this.load(true);
+        const revision = await this.fetchContentRevision();
+        this.contentRevision = revision.revision;
+        this.categoryRevision = revision.categories;
+        this.tagRevision = revision.tags;
+        this.publishState();
+        this.scheduleSaveUiState();
+      },
       reloadCategories: async () => {
         await this.loadCategories();
         await this.loadQuickViews();
@@ -467,6 +500,7 @@ createApp({
   methods: {
     async init() {
       document.documentElement.dataset.theme = this.theme;
+      await this.loadSpaces();
       await this.loadUiState();
       await this.loadCategories();
       await this.loadTags();
@@ -480,6 +514,18 @@ createApp({
       this.tagRevision = initialRevision.tags;
       this.startRevisionWatch();
       this.startUiCommandWatch();
+    },
+
+    async loadSpaces() {
+      try {
+        const response = await fetch("/api/spaces", { headers: { Accept: "application/json" } });
+        const data = await response.json();
+        this.spaces = Array.isArray(data.spaces) ? data.spaces : [];
+        this.activeSpaceId = String(data.active || "default");
+        this.activeSpaceName = String(data.active_name || "默认空间");
+      } catch {
+        this.spaces = [];
+      }
     },
 
     async loadCategories() {
@@ -594,7 +640,9 @@ createApp({
         const rememberView =
           typeof state.rememberView === "boolean" ? state.rememberView : true;
         this.rememberView = rememberView;
-        if (rememberView && typeof state.mode === "string" && state.mode) {
+        const savedSpace = String(state.spaceId || "");
+        const sameSpace = !savedSpace || savedSpace === this.activeSpaceId;
+        if (rememberView && sameSpace && typeof state.mode === "string" && state.mode) {
           this.mode = state.mode;
         }
         if (["name", "mtime", "size", "duration"].includes(state.sort)) {
@@ -618,10 +666,10 @@ createApp({
           const pageSize = Number(state.pageSize);
           this.pageSize = [50, 100, 200, 500].includes(pageSize) ? pageSize : 50;
         }
-        if (Array.isArray(state.tagFilters)) {
+        if (sameSpace && Array.isArray(state.tagFilters)) {
           this.tagFilters = state.tagFilters.map(Number).filter((id) => Number.isFinite(id));
         }
-        if (this.rememberView) {
+        if (this.rememberView && sameSpace) {
           const page = Number(state.page);
           this.savedPage = Number.isFinite(page) && page > 0 ? page : 1;
           const scrollY = Number(state.scrollY);
@@ -668,6 +716,7 @@ createApp({
       const state = {
         sort: this.sort,
         viewMode: this.viewMode,
+        spaceId: this.activeSpaceId,
         density: this.density,
         muted: this.muted,
         doubleClickDefault: this.doubleClickDefault,
@@ -1845,6 +1894,8 @@ createApp({
         revision: this.contentRevision,
         categoryRevision: this.categoryRevision,
         tagRevision: this.tagRevision,
+        spaceId: this.activeSpaceId,
+        spaceName: this.activeSpaceName,
         rememberPlayback: this.rememberPlayback,
         tagFilters: this.tagFilters,
         roots: this.roots.map((root) => ({ id: root.id, path: root.path, name: root.name, exists: root.exists })),
