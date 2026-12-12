@@ -2952,7 +2952,14 @@ class PlayerWindow(QDialog):
             self._normal_geometry = self.geometry()
             self._playlist_was_visible = self.playlist.isVisible()
             self._toggle_playlist(False)
+            # 全屏回到适配画面：去掉窗口里的缩放和偏移，退出全屏时再恢复。
+            self._window_zoom_before_fullscreen = float(self._video_zoom)
+            self._window_pan_before_fullscreen = QPointF(self._video_pan)
+            self._video_zoom = 1.0
+            self._video_pan = QPointF(0, 0)
+            self._video_panning = False
             self.showFullScreen()
+            self._layout_video_surface()
             self.controls.hide()
             self.setCursor(Qt.BlankCursor)
             self._show_fullscreen_controls()
@@ -2966,6 +2973,13 @@ class PlayerWindow(QDialog):
             self.unsetCursor()
             self._hide_controls_timer.stop()
             self._cursor_watch_timer.stop()
+            self._video_zoom = float(
+                getattr(self, "_window_zoom_before_fullscreen", 1.0)
+            )
+            self._video_pan = QPointF(
+                getattr(self, "_window_pan_before_fullscreen", QPointF(0, 0))
+            )
+            self._layout_video_surface()
         self._refresh_icons()
 
     def _show_fullscreen_controls(self) -> None:
