@@ -1,0 +1,674 @@
+"""AnyFile MCP server（stdio）。
+
+启动方式::
+
+    python -m anyfile.mcp_server
+
+MCP 客户端（例如 DSH）通过 stdio 调用工具，让它读取分类/标签并整理文件。
+服务器只监听标准输入输出，不额外开端口；数据目录与桌面版一致。
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from .agent import _category_tree, _descendant_ids, _normalize_extensions
+from .config import data_dir, media_root_from_env
+from .library import Library
+
+SERVER_NAME = "anyfile-organizer"
+SERVER_VERSION = "1.0.0"
+PROTOCOL_VERSION = "2024-11-05"
+
+MAX_OPERATIONS = 50
+MAX_FILES_PER_OPERATION = 1000
+
+
+TOOLS: list[dict] = [
+    {
+        "name": "overview",
+        "description": (
+            "查看 AnyFile 资源概览：基础分类、自定义分类树（含文件数）、标签及数量。"
+            "整理前先调用它了解现有分类和标签，避免重复创建。"
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "list_files",
+        "description": (
+            "列出/搜索文件，返回文件 id、名称、路径、基础分类、自定义分类和标签。"
+            "给文件打分类/标签前先用它拿 file id。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "q": {"type": "string", "description": "按文件名或路径搜索"},
+                "category": {
+                    "type": "string",
+                    "description": "分类 key（如 video）或自定义分类 ID（如 custom:3 或 3）",
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "description": "标签 ID 列表，命中任意一个即返回",
+                },
+                "kind": {"type": "string", "description": "基础类型：video/image/audio/document/archive/code/other"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
+                "offset": {"type": "integer", "minimum": 0, "default": 0},
+            },
+        },
+    },
+    {
+        "name": "create_category",
+        "description": "创建自定义分类；is_group=true 时创建分组。extensions 用数组或逗号字符串。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "parent_id": {"type": ["integer", "null"], "description": "父分组 ID，可空"},
+                "is_group": {"type": "boolean", "default": False},
+                "extensions": {
+                    "type": ["array", "string"],
+                    "items": {"type": "string"},
+                    "description": "自动归入该分类的扩展名，不带点",
+                },
+            },
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "update_category",
+        "description": "修改自定义分类的名称和/或扩展名。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer"},
+                "name": {"type": "string"},
+                "extensions": {"type": ["array", "string"], "items": {"type": "string"}},
+            },
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "move_category",
+        "description": "把自定义分类/分组移动到另一个分组下（parent_id 为 null 时移到根层级）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer"},
+                "parent_id": {"type": ["integer", "null"]},
+            },
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "delete_category",
+        "description": "删除分类或分组（连同子分类）；只影响 AnyFile 的归档关系，不删除磁盘文件。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}},
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "create_tag",
+        "description": "创建标签；已存在同名标签时返回原标签。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"name": {"type": "string"}},
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "rename_tag",
+        "description": "重命名标签。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
+            "required": ["id", "name"],
+        },
+    },
+    {
+        "name": "delete_tag",
+        "description": "删除标签，并从所有文件上移除。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}},
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "assign_category",
+        "description": "给一批文件添加/移除自定义分类。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "category_id": {"type": "integer"},
+                "file_ids": {"type": "array", "items": {"type": "string"}},
+                "assign": {"type": "boolean", "default": True},
+            },
+            "required": ["category_id", "file_ids"],
+        },
+    },
+    {
+        "name": "assign_tag",
+        "description": "给一批文件添加/移除标签。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "tag_id": {"type": "integer"},
+                "file_ids": {"type": "array", "items": {"type": "string"}},
+                "assign": {"type": "boolean", "default": True},
+            },
+            "required": ["tag_id", "file_ids"],
+        },
+    },
+    {
+        "name": "apply_operations",
+        "description": (
+            "一次执行多个整理操作，支持 dry_run。operation 与单个工具参数一致，"
+            "action 可为 create_category/update_category/delete_category/create_tag/"
+            "rename_tag/delete_tag/assign_category/assign_tag。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dry_run": {"type": "boolean", "default": False},
+                "operations": {"type": "array", "items": {"type": "object"}},
+            },
+            "required": ["operations"],
+        },
+    },
+]
+
+
+class Organizer:
+    def __init__(self, library: Library):
+        self.library = library
+
+    def _files(self) -> list[dict]:
+        items = self.library.scan()
+        tag_map = self.library.db.file_tag_map()
+        category_map = self.library.db.category_file_map()
+        file_category_map: dict[str, list[int]] = {}
+        for category_id, file_ids in category_map.items():
+            for file_id in file_ids:
+                file_category_map.setdefault(file_id, []).append(category_id)
+        tag_names = {tag["id"]: tag["name"] for tag in self.library.db.tags()}
+        nodes = {node["id"]: node for node in self.library.db.category_nodes()}
+        for item in items:
+            item["tag_ids"] = tag_map.get(item["id"], [])
+            item["category_ids"] = file_category_map.get(item["id"], [])
+            item["tags"] = [tag_names.get(tag_id, "") for tag_id in item["tag_ids"]]
+            item["categories"] = [
+                nodes[category_id]["name"]
+                for category_id in item["category_ids"]
+                if category_id in nodes
+            ]
+        return items
+
+    def overview(self) -> dict:
+        files = self._files()
+        nodes = self.library.db.category_nodes()
+        members = self.library.db.category_file_map()
+        basic_counts: dict[str, int] = {
+            category["key"]: 0 for category in self.library.basic_categories_payload()
+        }
+        for item in files:
+            key = item.get("category") or item.get("kind")
+            basic_counts[key] = basic_counts.get(key, 0) + 1
+        tags = self.library.db.tags()
+        tag_counts = {tag["id"]: 0 for tag in tags}
+        for item in files:
+            for tag_id in item["tag_ids"]:
+                tag_counts[tag_id] = tag_counts.get(tag_id, 0) + 1
+        return {
+            "total_files": len(files),
+            "roots": self.library.roots_payload(),
+            "basic_categories": [
+                {
+                    "key": category["key"],
+                    "name": category["name"],
+                    "base": category["base"],
+                    "extensions": category["extensions"],
+                    "file_count": basic_counts.get(category["key"], 0),
+                }
+                for category in self.library.basic_categories_payload()
+            ],
+            "custom_categories": _category_tree(nodes, members, files),
+            "tags": [
+                {"id": tag["id"], "name": tag["name"], "file_count": tag_counts.get(tag["id"], 0)}
+                for tag in tags
+            ],
+            "data_dir": str(data_dir()),
+        }
+
+    def list_files(self, arguments: dict) -> dict:
+        items = self._files()
+        query = str(arguments.get("q") or "").strip().lower()
+        compact_query = query.replace(" ", "")
+        category = str(arguments.get("category") or "").strip()
+        kind = str(arguments.get("kind") or "").strip()
+        try:
+            limit = max(1, min(200, int(arguments.get("limit", 50))))
+        except (TypeError, ValueError):
+            limit = 50
+        try:
+            offset = max(0, int(arguments.get("offset", 0)))
+        except (TypeError, ValueError):
+            offset = 0
+        tag_ids = {
+            int(value)
+            for value in (arguments.get("tags") or [])
+            if str(value).lstrip("-").isdigit()
+        }
+
+        nodes = {node["id"]: node for node in self.library.db.category_nodes()}
+        members = self.library.db.category_file_map()
+        selected_ids: set[int] = set()
+        basic_key = ""
+        if category:
+            raw = category[7:] if category.startswith("custom:") else category
+            if raw.isdigit() and int(raw) in nodes:
+                selected_ids = _descendant_ids(list(nodes.values()), int(raw))
+            elif category in {
+                entry["key"] for entry in self.library.basic_categories_payload()
+            }:
+                basic_key = category
+            else:
+                raise ValueError(f"未知分类：{category}")
+
+        def matches(item: dict) -> bool:
+            if basic_key:
+                return (item.get("category") or item.get("kind")) == basic_key
+            if not selected_ids:
+                return True
+            for category_id in selected_ids:
+                node = nodes.get(category_id)
+                if node and not node.get("is_group"):
+                    extensions = [
+                        part.strip().lower().lstrip(".")
+                        for part in str(node.get("extensions") or "").split(",")
+                        if part.strip()
+                    ]
+                    if extensions and item.get("ext") in extensions:
+                        return True
+                if item["id"] in members.get(category_id, []):
+                    return True
+            return False
+
+        filtered = []
+        for item in items:
+            if query:
+                haystack = f"{item.get('name', '')} {item.get('path', '')}".lower()
+                pinyin_match = bool(compact_query) and (
+                    compact_query in (item.get("pinyin") or "")
+                    or compact_query in (item.get("pinyin_abbr") or "")
+                )
+                if query not in haystack and not pinyin_match:
+                    continue
+            if kind and item.get("kind") != kind:
+                continue
+            if not matches(item):
+                continue
+            if tag_ids and not tag_ids.intersection(item["tag_ids"]):
+                continue
+            filtered.append(item)
+
+        filtered.sort(key=lambda entry: (entry.get("folder", "").lower(), entry.get("name", "").lower()))
+        return {
+            "total": len(filtered),
+            "offset": offset,
+            "limit": limit,
+            "items": [
+                {
+                    "id": item["id"],
+                    "name": item["name"],
+                    "path": item["path"],
+                    "folder": item.get("folder", ""),
+                    "ext": item.get("ext", ""),
+                    "kind": item.get("kind"),
+                    "kind_label": item.get("kind_label"),
+                    "category": item.get("category"),
+                    "category_ids": item["category_ids"],
+                    "categories": item["categories"],
+                    "tag_ids": item["tag_ids"],
+                    "tags": item["tags"],
+                }
+                for item in filtered[offset:offset + limit]
+            ],
+        }
+
+    def _validate(self, operations: list[dict]) -> list[dict]:
+        nodes = {node["id"]: node for node in self.library.db.category_nodes()}
+        tags = {tag["id"]: tag for tag in self.library.db.tags()}
+        errors = []
+        for index, operation in enumerate(operations):
+            if not isinstance(operation, dict):
+                errors.append({"index": index, "error": "操作必须是对象"})
+                continue
+            action = operation.get("action")
+            name = str(operation.get("name") or "").strip()
+            if action == "create_category":
+                if not name:
+                    errors.append({"index": index, "error": "分类名称不能为空"})
+                parent_id = operation.get("parent_id")
+                if parent_id is not None:
+                    try:
+                        parent = nodes.get(int(parent_id))
+                    except (TypeError, ValueError):
+                        parent = None
+                    if not parent or not parent.get("is_group"):
+                        errors.append({"index": index, "error": "parent_id 必须是已存在的分组"})
+            elif action == "update_category":
+                if not operation.get("id") or int(operation.get("id") or 0) not in nodes:
+                    errors.append({"index": index, "error": "分类不存在"})
+                if not name and "extensions" not in operation:
+                    errors.append({"index": index, "error": "需要 name 或 extensions"})
+            elif action == "move_category":
+                if int(operation.get("id") or 0) not in nodes:
+                    errors.append({"index": index, "error": "分类不存在"})
+                parent_id = operation.get("parent_id")
+                if parent_id is not None:
+                    parent = nodes.get(int(parent_id))
+                    if not parent or not parent.get("is_group"):
+                        errors.append({"index": index, "error": "parent_id 必须是已存在的分组"})
+            elif action == "delete_category":
+                if int(operation.get("id") or 0) not in nodes:
+                    errors.append({"index": index, "error": "分类不存在"})
+            elif action in {"create_tag", "rename_tag"}:
+                if not name:
+                    errors.append({"index": index, "error": "标签名称不能为空"})
+                if action == "rename_tag" and int(operation.get("id") or 0) not in tags:
+                    errors.append({"index": index, "error": "标签不存在"})
+            elif action == "delete_tag":
+                if int(operation.get("id") or 0) not in tags:
+                    errors.append({"index": index, "error": "标签不存在"})
+            elif action in {"assign_category", "assign_tag"}:
+                file_ids = operation.get("file_ids")
+                if not isinstance(file_ids, list) or not file_ids:
+                    errors.append({"index": index, "error": "file_ids 不能为空"})
+                elif len(file_ids) > MAX_FILES_PER_OPERATION:
+                    errors.append({"index": index, "error": "file_ids 过多"})
+                else:
+                    for file_id in file_ids:
+                        if not self.library.get(str(file_id)):
+                            errors.append({"index": index, "error": f"文件不存在：{file_id}"})
+                            break
+                if action == "assign_category":
+                    node = nodes.get(int(operation.get("category_id") or 0))
+                    if not node or node.get("is_group"):
+                        errors.append({"index": index, "error": "category_id 必须是分类（非分组）"})
+                else:
+                    if int(operation.get("tag_id") or 0) not in tags:
+                        errors.append({"index": index, "error": "标签不存在"})
+            else:
+                errors.append({"index": index, "error": f"未知 action：{action}"})
+        return errors
+
+    def apply(self, operations: list[dict], dry_run: bool = False) -> dict:
+        if not isinstance(operations, list) or not operations:
+            raise ValueError("operations 必须是非空数组")
+        if len(operations) > MAX_OPERATIONS:
+            raise ValueError(f"一次最多 {MAX_OPERATIONS} 个操作")
+        self.library.scan()
+        errors = self._validate(operations)
+        if errors:
+            return {"ok": False, "dry_run": dry_run, "errors": errors}
+        if dry_run:
+            return {
+                "ok": True,
+                "dry_run": True,
+                "plan": [
+                    {"index": index, "action": operation.get("action")}
+                    for index, operation in enumerate(operations)
+                ],
+            }
+        results = []
+        for index, operation in enumerate(operations):
+            action = operation.get("action")
+            result: dict[str, Any] = {"index": index, "action": action, "ok": True}
+            try:
+                if action == "create_category":
+                    parent_id = operation.get("parent_id")
+                    category_id = self.library.db.add_category_node(
+                        int(parent_id) if parent_id is not None else None,
+                        str(operation.get("name") or "").strip(),
+                        _normalize_extensions(operation.get("extensions")),
+                        bool(operation.get("is_group")),
+                    )
+                    result["id"] = category_id
+                elif action == "update_category":
+                    self.library.db.update_category_node(
+                        int(operation["id"]),
+                        str(operation["name"]).strip() if operation.get("name") else None,
+                        _normalize_extensions(operation["extensions"])
+                        if "extensions" in operation
+                        else None,
+                    )
+                elif action == "move_category":
+                    parent_id = operation.get("parent_id")
+                    if not self.library.db.move_category_node(
+                        int(operation["id"]),
+                        int(parent_id) if parent_id is not None else None,
+                    ):
+                        raise ValueError("无法移动分类：目标必须是分组，且不能移动到自身或子级")
+                elif action == "delete_category":
+                    self.library.db.delete_category_node(int(operation["id"]))
+                elif action == "create_tag":
+                    result["id"] = self.library.db.add_tag(str(operation.get("name")).strip())
+                elif action == "rename_tag":
+                    self.library.db.rename_tag(int(operation["id"]), str(operation.get("name")).strip())
+                elif action == "delete_tag":
+                    self.library.db.delete_tag(int(operation["id"]))
+                elif action == "assign_category":
+                    category_id = int(operation["category_id"])
+                    assign = bool(operation.get("assign", True))
+                    updated = 0
+                    for file_id in operation.get("file_ids") or []:
+                        if assign:
+                            if self.library.db.add_file_to_category(category_id, str(file_id)):
+                                updated += 1
+                        else:
+                            self.library.db.remove_file_from_category(category_id, str(file_id))
+                            updated += 1
+                    result["count"] = updated
+                elif action == "assign_tag":
+                    tag_id = int(operation["tag_id"])
+                    assign = bool(operation.get("assign", True))
+                    updated = 0
+                    for file_id in operation.get("file_ids") or []:
+                        if assign:
+                            if self.library.db.add_file_tag(str(file_id), tag_id):
+                                updated += 1
+                        else:
+                            self.library.db.remove_file_tag(str(file_id), tag_id)
+                            updated += 1
+                    result["count"] = updated
+            except Exception as exc:  # noqa: BLE001
+                result["ok"] = False
+                result["error"] = str(exc)
+            results.append(result)
+        return {"ok": all(result["ok"] for result in results), "dry_run": False, "results": results}
+
+    def call(self, name: str, arguments: dict) -> dict:
+        if name == "overview":
+            return self.overview()
+        if name == "list_files":
+            return self.list_files(arguments)
+        if name == "apply_operations":
+            return self.apply(
+                arguments.get("operations") or [],
+                bool(arguments.get("dry_run")),
+            )
+        if name == "create_category":
+            return self.apply(
+                [
+                    {
+                        "action": "create_category",
+                        "name": arguments.get("name"),
+                        "parent_id": arguments.get("parent_id"),
+                        "is_group": bool(arguments.get("is_group")),
+                        "extensions": arguments.get("extensions"),
+                    }
+                ]
+            )
+        if name == "update_category":
+            return self.apply(
+                [
+                    {
+                        "action": "update_category",
+                        "id": arguments.get("id"),
+                        "name": arguments.get("name"),
+                        "extensions": arguments.get("extensions"),
+                    }
+                ]
+            )
+        if name == "move_category":
+            return self.apply(
+                [
+                    {
+                        "action": "move_category",
+                        "id": arguments.get("id"),
+                        "parent_id": arguments.get("parent_id"),
+                    }
+                ]
+            )
+        if name == "delete_category":
+            return self.apply([{"action": "delete_category", "id": arguments.get("id")}])
+        if name == "create_tag":
+            return self.apply([{"action": "create_tag", "name": arguments.get("name")}])
+        if name == "rename_tag":
+            return self.apply(
+                [{"action": "rename_tag", "id": arguments.get("id"), "name": arguments.get("name")}]
+            )
+        if name == "delete_tag":
+            return self.apply([{"action": "delete_tag", "id": arguments.get("id")}])
+        if name == "assign_category":
+            return self.apply(
+                [
+                    {
+                        "action": "assign_category",
+                        "category_id": arguments.get("category_id"),
+                        "file_ids": arguments.get("file_ids"),
+                        "assign": bool(arguments.get("assign", True)),
+                    }
+                ]
+            )
+        if name == "assign_tag":
+            return self.apply(
+                [
+                    {
+                        "action": "assign_tag",
+                        "tag_id": arguments.get("tag_id"),
+                        "file_ids": arguments.get("file_ids"),
+                        "assign": bool(arguments.get("assign", True)),
+                    }
+                ]
+            )
+        raise ValueError(f"未知工具：{name}")
+
+
+def _send(payload: dict) -> None:
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def _result(message_id: Any, result: dict) -> None:
+    _send({"jsonrpc": "2.0", "id": message_id, "result": result})
+
+
+def _error(message_id: Any, code: int, message: str) -> None:
+    _send({"jsonrpc": "2.0", "id": message_id, "error": {"code": code, "message": message}})
+
+
+def main() -> int:
+    library = Library(media_root_from_env())
+    library.ensure_root()
+    organizer = Organizer(library)
+    print(
+        f"[anyfile-mcp] {SERVER_NAME} {SERVER_VERSION} data={data_dir()}",
+        file=sys.stderr,
+        flush=True,
+    )
+
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            message = json.loads(line)
+        except ValueError:
+            _send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": "Parse error"},
+                }
+            )
+            continue
+
+        method = message.get("method")
+        message_id = message.get("id")
+        params = message.get("params") or {}
+
+        if method == "initialize":
+            requested = params.get("protocolVersion") or PROTOCOL_VERSION
+            _result(
+                message_id,
+                {
+                    "protocolVersion": requested
+                    if requested in {"2024-11-05", "2025-03-26", "2025-06-18"}
+                    else PROTOCOL_VERSION,
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
+                },
+            )
+        elif method == "notifications/initialized":
+            continue
+        elif method == "ping":
+            _result(message_id, {})
+        elif method == "tools/list":
+            _result(message_id, {"tools": TOOLS})
+        elif method == "tools/call":
+            name = str(params.get("name") or "")
+            arguments = params.get("arguments") or {}
+            try:
+                payload = organizer.call(name, arguments)
+            except Exception as exc:  # noqa: BLE001
+                _result(
+                    message_id,
+                    {
+                        "content": [{"type": "text", "text": f"调用失败：{exc}"}],
+                        "isError": True,
+                    },
+                )
+                continue
+            is_error = bool(isinstance(payload, dict) and payload.get("ok") is False)
+            _result(
+                message_id,
+                {
+                    "content": [
+                        {"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}
+                    ],
+                    "structuredContent": payload,
+                    "isError": is_error,
+                },
+            )
+        elif method == "resources/list":
+            _result(message_id, {"resources": []})
+        elif method == "prompts/list":
+            _result(message_id, {"prompts": []})
+        elif method == "logging/setLevel":
+            _result(message_id, {})
+        elif message_id is not None:
+            _error(message_id, -32601, f"Method not found: {method}")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

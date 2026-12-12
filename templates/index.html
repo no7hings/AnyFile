@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0910">
+  <title>AnyFile · 本地文件工作台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231b1428'/%3E%3Cpath d='M9 8h9l5 5v11H9z' fill='none' stroke='%23bda8ff' stroke-width='2'/%3E%3Cpath d='M13 16h6M13 20h4' stroke='%23bda8ff' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M9 6.5v11l9-5.5z" fill="currentColor" stroke="none"></path></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"></rect><path d="M10 9l5 3-5 3z" fill="currentColor" stroke="none"></path></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"></rect><circle cx="8.5" cy="9.5" r="1.6"></circle><path d="M3.5 17l5-5 3.6 3.6 3.2-3.2 5.2 5.2"></path></symbol>
+  <symbol id="i-audio" viewBox="0 0 24 24"><path d="M9 17.5V6.5l10-2v11"></path><circle cx="6.6" cy="17.6" r="2.6"></circle><circle cx="16.6" cy="15.4" r="2.6"></circle></symbol>
+  <symbol id="i-document" viewBox="0 0 24 24"><path d="M6 3.5h8l4.5 4.5v12.5H6z"></path><path d="M14 3.5V8h4.5"></path><path d="M9 12h6M9 15.5h6"></path></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><path d="M3.5 7.5h17v12h-17z"></path><path d="M2.5 4.5h19v3h-19z"></path><path d="M10 11h4"></path></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4"></path><path d="M15 8l4 4-4 4"></path><path d="M13 6l-2 12"></path></symbol>
+  <symbol id="i-other" viewBox="0 0 24 24"><path d="M6 3.5h8l4.5 4.5v12.5H6z"></path><path d="M14 3.5V8h4.5"></path></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.2 4.2"></path></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.7"></path><path d="M20 5v6h-6"></path></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"></path></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M15 5.5A2.5 2.5 0 0 0 12.5 3H6a2 2 0 0 0-2 2v7"></path></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"></path><path d="M20 4l-8 8"></path><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5H5.5A1.5 1.5 0 0 1 4 18.5V7.5A1.5 1.5 0 0 1 5.5 6H10"></path></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"></path><circle cx="12" cy="12" r="2.6"></circle></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6.5 9.5l5.5 5 5.5-5"></path></symbol>
+  <symbol id="i-more-vertical" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"></circle></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M14.5 6.5L9 12l5.5 5.5"></path></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9.5 6.5L15 12l-5.5 5.5"></path></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.14.63.7 1.1 1.56 1.1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"></path></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4z"></path><path d="M15.5 9a4.5 4.5 0 0 1 0 6"></path><path d="M18.2 6.6a8.2 8.2 0 0 1 0 10.8"></path></symbol>
+  <symbol id="i-volume-off" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4z"></path><path d="M16.5 9.5l4.5 4.5M21 9.5l-4.5 4.5"></path></symbol>
+</svg>
+
+<div id="app" v-cloak>
+  <header class="topbar">
+
+    <div class="toolbar">
+      <label class="search">
+        <svg class="icon"><use href="#i-search"></use></svg>
+        <input v-model.trim="queryInput" type="search" @input="queueQuery" placeholder="搜索文件名、文件夹或类型…" spellcheck="false" aria-label="搜索文件">
+        <button v-if="queryInput" class="clear" type="button" title="清空" @click="clearQuery">
+          <svg class="icon"><use href="#i-x"></use></svg>
+        </button>
+      </label>
+
+      <div class="sort" ref="sortBox">
+        <button class="sort-trigger" type="button" :aria-expanded="sortOpen" aria-label="排序方式" @click.stop="sortOpen = !sortOpen">
+          <span>排序</span>
+          <strong>{{ sortLabel }}</strong>
+          <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"></use></svg>
+        </button>
+        <ul class="sort-menu" v-if="sortOpen">
+          <li v-for="option in sortOptions" :key="option.value">
+            <button type="button" :class="{ active: sort === option.value }" @click.stop="chooseSort(option.value)">
+              {{ option.label }}
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <div class="zoom" title="缩放缩略图：Ctrl + 鼠标滚轮，或拖动滑块">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+        <input
+          type="range"
+          min="180"
+          max="560"
+          step="10"
+          v-model.number="density"
+          aria-label="缩略图大小"
+          :title="`当前缩略图宽度：${density}px`"
+        >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/></svg>
+      </div>
+
+      <button class="icon-btn" :class="{ active: muted }" type="button" :title="muted ? '取消全局静音' : '全局静音'" :aria-pressed="muted" @click="toggleMute">
+        <svg class="icon"><use :href="muted ? '#i-volume-off' : '#i-volume'"></use></svg>
+      </button>
+
+      <button class="icon-btn settings-btn" type="button" title="资源目录设置" @click="openSettings">
+        <svg class="icon"><use href="#i-settings"></use></svg>
+      </button>
+
+      <button class="btn primary refresh-btn" type="button" title="刷新" aria-label="刷新" :disabled="loading" @click="load(true)">
+        <svg class="icon" :class="{ spinning: loading }"><use href="#i-refresh"></use></svg>
+      </button>
+    </div>
+
+    <div class="top-more" ref="moreBox">
+      <button class="icon-btn" :class="{ active: moreOpen }" type="button" title="更多选项" :aria-expanded="moreOpen" @click.stop="moreOpen = !moreOpen">
+        <svg class="icon"><use href="#i-more-vertical"></use></svg>
+      </button>
+      <div class="top-more-menu" v-if="moreOpen" @click.stop>
+        <label class="more-toggle">
+          <span>记住上次播放</span>
+          <input type="checkbox" v-model="rememberPlayback" @change="scheduleSaveUiState">
+          <span class="switch-track"></span>
+        </label>
+        <label class="more-toggle">
+          <span>记住资源视图页面</span>
+          <input type="checkbox" v-model="rememberView" @change="scheduleSaveUiState">
+          <span class="switch-track"></span>
+        </label>
+        <label class="more-toggle">
+          <span>双击使用默认程序打开</span>
+          <input type="checkbox" v-model="doubleClickDefault" @change="scheduleSaveUiState">
+          <span class="switch-track"></span>
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <div class="browse-head">
+  <nav class="modes">
+    <button
+      v-for="view in quickViewTabs"
+      :key="view.mode"
+      type="button"
+      class="mode"
+      :class="{ active: mode === view.mode, empty: view.count === 0 }"
+      @click="mode = view.mode"
+    >
+      <span>{{ view.label }}</span>
+      <span class="mode-count">{{ view.count }}</span>
+    </button>
+    <span class="modes-spacer"></span>
+    <button class="path-chip" type="button" :title="roots.map((root) => root.path).join('\n')" @click="openSettings">
+      <svg class="icon"><use href="#i-folder"></use></svg>
+      <span>{{ visibleRoots.length ? visibleRoots.length + ' 个资源目录' : (roots.length ? '资源目录已隐藏' : '添加资源目录') }}</span>
+    </button>
+  </nav>
+
+  </div>
+
+  <main class="content">
+    <div class="load-track" v-if="loading" aria-hidden="true"><span></span></div>
+    <div class="load-hint" v-if="loading" role="status" aria-live="polite">
+      <span class="loader-ring" aria-hidden="true"></span>
+      <span>{{ loadingText }}</span>
+      <span class="load-elapsed" v-if="loadingElapsed >= 1">{{ Math.floor(loadingElapsed) }}s</span>
+    </div>
+    <p class="error-banner" v-if="error">
+      <svg class="icon"><use href="#i-x"></use></svg>
+      <span>{{ error }}</span>
+      <button class="btn ghost" type="button" @click="load(true)">重试</button>
+    </p>
+
+    <div class="grid" :style="{ '--tile': density + 'px' }" v-if="!error && (loading ? true : visible.length > 0)">
+      <article
+        v-for="item in (loading ? skeletons : pagedVisible)"
+        :key="loading ? item : item.id"
+        class="card"
+        :class="[loading ? 'skeleton' : 'kind-' + item.kind, { selected: selectedIds.includes(item.id) }]"
+        :style="loading ? null : { '--kind': kindColor(item.kind) }"
+        :tabindex="loading ? -1 : 0"
+        :data-id="loading ? null : item.id"
+        :draggable="!loading"
+        role="button"
+        :aria-label="loading ? '加载中' : '双击打开 ' + item.name"
+        :title="loading ? '' : '双击打开：' + item.name"
+        @click="!loading && select(item, $event)"
+        @dragstart="!loading && dragStart(item, $event)"
+        @dragend="dragEnd"
+        @dblclick="!loading && open(item, true)"
+        @keydown.enter.prevent="!loading && open(item)"
+      >
+        <template v-if="loading">
+          <div class="thumb skeleton-block"></div>
+          <div class="meta">
+            <div class="skeleton-line w-80"></div>
+            <div class="skeleton-line w-50"></div>
+          </div>
+        </template>
+        <template v-else>
+          <div class="thumb">
+            <template v-if="item.thumb">
+              <img
+                v-if="!item.thumbFailed"
+                :src="item.thumb"
+                :alt="item.name"
+                draggable="false"
+                loading="lazy"
+                decoding="async"
+                :class="{ loaded: item.thumbLoaded }"
+                @load="item.thumbLoaded = true"
+                @error="item.thumbFailed = true"
+              >
+              <div class="thumb-fallback" v-else>
+                <svg class="icon"><use :href="'#i-' + item.kind"></use></svg>
+                <span>{{ item.ext.toUpperCase() }}</span>
+              </div>
+            </template>
+            <div class="thumb-icon" v-else>
+              <svg class="icon"><use :href="'#i-' + item.kind"></use></svg>
+              <span>{{ item.ext.toUpperCase() }}</span>
+            </div>
+
+            <span class="badge left" v-if="item.kind === 'video' && item.height">{{ item.height }}P</span>
+            <span class="badge left" v-else-if="item.kind === 'image' && item.width">{{ item.width }}×{{ item.height }}</span>
+            <span class="badge right" v-if="item.duration && item.kind !== 'image'">{{ fmtDuration(item.duration) }}</span>
+
+            <span class="hover-action" v-if="item.kind === 'video'">
+              <svg class="icon"><use href="#i-play"></use></svg>
+            </span>
+            <span class="hover-action" v-else-if="item.kind === 'image'">
+              <svg class="icon"><use href="#i-eye"></use></svg>
+            </span>
+          </div>
+          <div class="meta">
+            <h3 :title="item.name">{{ item.name }}</h3>
+            <p class="sub">
+              <span class="kind-tag">{{ item.kind_label }}</span>
+              <span class="dot"></span>
+              <span class="size">{{ fmtSize(item.size) }}</span>
+              <span class="dot"></span>
+              <span class="folder" :title="item.folder">{{ displayFolder(item) }}</span>
+            </p>
+          </div>
+        </template>
+      </article>
+    </div>
+
+    <nav class="pager" v-if="!loading && !error && visible.length > 0">
+      <span>共 <strong>{{ items.length }}</strong> 个文件</span>
+      <span class="stat-sep"></span>
+      <span>总大小 <strong>{{ totalSizeText }}</strong></span>
+      <template v-if="mode !== 'all'">
+        <span class="stat-sep"></span>
+        <span>当前分类 <strong>{{ filteredCount }}</strong> 个</span>
+      </template>
+      <template v-if="activeTagFilters.length">
+        <span class="stat-sep"></span>
+        <span>标签合集 <strong>{{ activeTagFilters.length }}</strong> 项</span>
+      </template>
+      <template v-if="selectedCount > 1">
+        <span class="stat-sep"></span>
+        <span>已选择 <strong>{{ selectedCount }}</strong> 个</span>
+      </template>
+      <template v-if="library.scanned_at">
+        <span class="stat-sep"></span>
+        <span class="stats-time">扫描于 {{ timeOnly(library.scanned_at) }}</span>
+      </template>
+      <span class="spacer"></span>
+      <div class="page-select" ref="pageBox">
+        <button
+          class="page-select-trigger"
+          type="button"
+          :aria-expanded="pageMenuOpen"
+          aria-label="每页文件数量"
+          @click.stop="pageMenuOpen = !pageMenuOpen"
+        >
+          <span>每页</span>
+          <strong>{{ pageSizeLabel }}</strong>
+          <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron"></use></svg>
+        </button>
+        <ul class="page-select-menu" v-if="pageMenuOpen">
+          <li v-for="option in pageSizeOptions" :key="option">
+            <button
+              type="button"
+              :class="{ active: pageSize === option }"
+              @click.stop="setPageSize(option)"
+            >{{ pageLabel(option) }}</button>
+          </li>
+        </ul>
+      </div>
+      <div class="pager-nav">
+        <span class="page-indicator">第 <strong>{{ page }}</strong> / <strong>{{ pageCount }}</strong> 页</span>
+        <button class="pager-btn" type="button" :disabled="page <= 1" title="上一页" aria-label="上一页" @click="goPage(page - 1)">
+          <svg class="icon"><use href="#i-chevron-left"></use></svg>
+        </button>
+        <button class="pager-btn" type="button" :disabled="page >= pageCount" title="下一页" aria-label="下一页" @click="goPage(page + 1)">
+          <svg class="icon"><use href="#i-chevron-right"></use></svg>
+        </button>
+      </div>
+    </nav>
+
+    <section class="state" v-if="!loading && !error && visible.length === 0">
+      <div class="state-icon">
+        <svg class="icon"><use href="#i-folder"></use></svg>
+      </div>
+      <template v-if="!roots.length">
+        <h2>还没有资源目录</h2>
+        <p>点右上角的设置按钮，添加一个或多个文件夹；AnyFile 会递归扫描所有子目录。</p>
+      </template>
+      <template v-else-if="!visibleRoots.length">
+        <h2>所有资源目录都已隐藏</h2>
+        <p>在设置里重新勾选想显示的资源目录，文件索引仍然保留。</p>
+      </template>
+      <template v-else-if="!library.exists">
+        <h2>资源目录无法访问</h2>
+        <p>已添加的目录当前不存在或没有权限，请打开设置检查路径。</p>
+      </template>
+      <template v-else-if="items.length === 0">
+        <h2>这里还没有文件</h2>
+        <p>把任意类型的文件放进资源目录后点击刷新。会递归扫描所有子文件夹，视频、图片、音频、文档、压缩包、代码都会自动分类。</p>
+      </template>
+      <template v-else-if="mode !== 'all'">
+        <h2>当前分类下没有文件</h2>
+        <p>试试切换其他分类，或者换个搜索关键词。</p>
+      </template>
+      <template v-else>
+        <h2>没有匹配「{{ query }}」的文件</h2>
+        <p>换个关键词试试，或清空搜索框。</p>
+      </template>
+      <button class="btn primary" type="button" @click="visibleRoots.length ? load(true) : openSettings()">{{ visibleRoots.length ? '重新扫描' : '打开设置' }}</button>
+    </section>
+  </main>
+
+
+  <transition name="fade">
+    <div class="modal" v-if="settingsOpen" @click.self="closeSettings">
+      <div class="settings" role="dialog" aria-modal="true" aria-label="资源目录设置">
+        <header class="settings-head">
+          <div>
+            <h2>资源目录</h2>
+            <p>AnyFile 会递归扫描这些目录及其所有子文件夹。</p>
+          </div>
+          <button class="icon-btn close" type="button" title="关闭" @click="closeSettings">
+            <svg class="icon"><use href="#i-x"></use></svg>
+          </button>
+        </header>
+
+        <div class="settings-body">
+          <ul class="root-list" v-if="roots.length">
+            <li v-for="root in roots" :key="root.id" class="root-item" :class="{ hidden: root.hidden }">
+              <input
+                class="root-check"
+                type="checkbox"
+                :checked="!root.hidden"
+                :aria-label="'显示或隐藏 ' + root.path"
+                @change="toggleRootHidden(root, $event.target.checked)"
+              >
+              <svg class="icon"><use href="#i-folder"></use></svg>
+              <div class="root-text">
+                <strong>{{ root.name }}</strong>
+                <span>{{ root.path }}</span>
+              </div>
+              <span class="root-state" :class="{ missing: !root.exists }">{{ root.hidden ? '已隐藏' : (root.exists ? '可用' : '不存在') }}</span>
+              <button class="icon-btn" type="button" title="移除目录（不会删除磁盘文件）" @click="removeRoot(root)">
+                <svg class="icon"><use href="#i-x"></use></svg>
+              </button>
+            </li>
+          </ul>
+          <p class="settings-empty" v-else>还没有添加资源目录。</p>
+
+          <form class="root-add" @submit.prevent="addRoot">
+            <input
+              v-model.trim="newRoot"
+              type="text"
+              placeholder="输入文件夹绝对路径，例如 D:\Videos"
+              spellcheck="false"
+              aria-label="新的资源目录路径"
+            >
+            <button class="btn primary" type="submit" :disabled="settingsBusy || !newRoot">添加目录</button>
+          </form>
+          <p class="settings-error" v-if="settingsError">{{ settingsError }}</p>
+          <p class="settings-hint">桌面版还可以通过「文件 → 添加资源目录…」用系统选择框添加。移除目录只影响索引，不会删除文件。</p>
+        </div>
+
+        <footer class="settings-foot">
+          <button class="btn ghost" type="button" @click="closeSettings">完成</button>
+        </footer>
+      </div>
+    </div>
+  </transition>
+
+  <transition name="fade">
+    <div class="modal" v-if="current" @click.self="close" @mouseup="stopImagePan">
+      <div class="viewer" :class="['viewer-' + current.kind, { 'viewer-text': isTextFile(current) }]" role="dialog" aria-modal="true" :aria-label="current.name">
+        <header class="viewer-head">
+          <div class="viewer-title">
+            <h2>{{ current.name }}</h2>
+            <p>
+              <span class="kind-tag" :style="{ '--kind': kindColor(current.kind) }">{{ current.kind_label }}</span>
+              <span class="dot"></span>
+              <span>{{ displayFolder(current) }}</span>
+              <span class="dot"></span>
+              <span>{{ fmtSize(current.size) }}</span>
+              <template v-if="current.duration">
+                <span class="dot"></span><span>{{ fmtDuration(current.duration) }}</span>
+              </template>
+              <template v-if="current.width">
+                <span class="dot"></span><span>{{ current.width }}×{{ current.height }}</span>
+              </template>
+            </p>
+          </div>
+          <div class="viewer-actions">
+            <button class="icon-btn" type="button" title="用系统默认程序打开" @click="openWithSystem">
+              <svg class="icon"><use href="#i-external"></use></svg>
+            </button>
+            <button class="icon-btn" type="button" title="在资源管理器中显示" @click="reveal">
+              <svg class="icon"><use href="#i-folder"></use></svg>
+            </button>
+            <button class="icon-btn" type="button" title="复制文件路径" @click="copyPath">
+              <svg class="icon"><use href="#i-copy"></use></svg>
+            </button>
+            <button class="icon-btn close" type="button" title="关闭（Esc）" @click="close">
+              <svg class="icon"><use href="#i-x"></use></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="viewer-body" v-if="current.kind === 'video'">
+          <video
+            :key="current.id"
+            :src="current.stream"
+            controls
+            autoplay
+            playsinline
+            preload="metadata"
+            :muted="muted"
+            @error="playbackError = true"
+          ></video>
+          <p class="warn" v-if="playbackError">浏览器无法直接播放这个编码（常见于 RMVB / AVI / 部分 MKV），可以用系统播放器打开。</p>
+        </div>
+
+        <div
+          class="viewer-body image"
+          v-else-if="current.kind === 'image'"
+          :class="{ zoomed: imageScale !== 1, dragging: imageDragging }"
+        >
+          <div class="image-loading" v-if="imageLoading">
+            <span class="loader-ring" aria-hidden="true"></span>
+            <span>正在加载图片…</span>
+          </div>
+          <img
+            :key="current.id"
+            :src="current.preview || current.raw"
+            :alt="current.name"
+            decoding="async"
+            :style="imageScale !== 1 || imageX !== 0 || imageY !== 0 ? { transform: `translate3d(${imageX}px, ${imageY}px, 0) scale(${imageScale})` } : null"
+            @load="onImageLoaded"
+            @error="onImageError"
+          >
+          <p class="warn" v-if="imageError">图片无法解码预览，可以复制路径用系统程序打开。</p>
+        </div>
+
+        <div class="viewer-body audio" v-else-if="current.kind === 'audio'">
+          <div class="audio-cover">
+            <svg class="icon"><use href="#i-audio"></use></svg>
+          </div>
+          <p class="audio-name">{{ current.name }}</p>
+          <audio :key="current.id" :src="current.stream" controls autoplay preload="metadata" :muted="muted"></audio>
+        </div>
+
+        <div class="viewer-body text" v-else-if="isTextFile(current)">
+          <div class="text-loading" v-if="textLoading">正在加载文本…</div>
+          <p class="warn" v-else-if="textError">{{ textError }}，可以用默认程序打开。</p>
+          <pre v-else class="text-content">{{ textContent }}</pre>
+          <p class="text-truncated" v-if="textTruncated">文件较大，仅显示前 1 MB。</p>
+        </div>
+
+        <div class="viewer-body info" v-else>
+          <div class="info-head">
+            <div class="info-icon" :style="{ '--kind': kindColor(current.kind) }">
+              <svg class="icon"><use :href="'#i-' + current.kind"></use></svg>
+            </div>
+            <div>
+              <h3>{{ current.name }}</h3>
+              <p>这个类型暂不支持在线预览，可直接用系统程序打开。</p>
+            </div>
+          </div>
+          <dl class="info-list">
+            <div><dt>所在文件夹</dt><dd>{{ current.folder === '.' ? '根目录' : current.folder }}</dd></div>
+            <div><dt>完整路径</dt><dd>{{ current.path }}</dd></div>
+            <div><dt>文件大小</dt><dd>{{ fmtSize(current.size) }} · {{ current.size.toLocaleString() }} 字节</dd></div>
+            <div><dt>修改时间</dt><dd>{{ current.mtime_text }}</dd></div>
+            <div v-if="current.duration"><dt>媒体时长</dt><dd>{{ fmtDuration(current.duration) }}</dd></div>
+          </dl>
+          <button class="btn primary" type="button" @click="openWithConfigured">
+            <svg class="icon"><use href="#i-external"></use></svg>
+            用默认程序打开
+          </button>
+        </div>
+
+        <footer class="viewer-foot">
+          <button class="btn ghost" type="button" :disabled="playerIndex <= 0" @click="step(-1)">← 上一个</button>
+          <button class="btn ghost" type="button" :disabled="playerIndex < 0 || playerIndex >= pagedVisible.length - 1" @click="step(1)">下一个 →</button>
+          <span class="spacer"></span>
+          <span class="hint">{{ current.kind === 'image' ? '滚轮缩放 · 中键拖动画布 · 双击复位 · Esc 关闭' : 'Esc 关闭 · ← → 切换' }}</span>
+        </footer>
+      </div>
+    </div>
+  </transition>
+
+  <transition name="toast">
+    <div class="toast" v-if="toast">{{ toast }}</div>
+  </transition>
+
+  <noscript><p class="noscript">AnyFile 需要启用 JavaScript 才能显示文件库。</p></noscript>
+</div>
+
+<script src="/static/vendor/vue.global.prod.js"></script>
+<script src="/static/js/app.js"></script>
+</body>
+</html>
+
+

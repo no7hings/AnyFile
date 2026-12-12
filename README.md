@@ -1,0 +1,366 @@
+# AnyFile · 本地文件工作台
+
+递归扫描一个或多个资源目录，把任意类型的文件平铺成缩略图墙：视频、图片、音频可在线预览，文档、压缩包、代码等可以直接调用系统程序打开。后端 Flask + SQLite，界面 Vue 3，桌面端用 PySide6 WebEngine 渲染，并用 QDockWidget 管理“分类 / 详情”两个子面板。
+
+> **维护原则：稳定性 > 流畅性 > 炫酷功能。**
+> 新功能先保证不破坏扫描、播放、图片预览和现有数据；性能优化优先于新增动画。修改播放器、图片查看器、状态同步前先读本文档的“给后续 Agent 的开发说明”。
+
+## 快速开始
+
+双击 **`start.bat`** → 打开 AnyFile 桌面窗口。
+
+也可以：
+
+- 双击 **`start-web.bat`**：只启动 Flask 服务并自动打开浏览器（<http://127.0.0.1:8848/>）。
+- 想先看看效果又没准备素材：运行 `python\python.exe tools\make_demo.py` 生成一套演示文件到 `资源文件夹`。
+- 桌面版调试参数：`python\python.exe desktop.py --port 8911 --root 资源文件夹`。
+
+> 项目内已经内置便携 Python 3.12（`python/`）以及 Flask、imageio-ffmpeg、PySide6，双击 bat 即可运行，不需要另外安装 Python。
+
+## 功能
+
+- **拖拽归档**：把文件卡片拖到左侧自定义分类上，可批量把选中的资源加入该分类；基础分类按扩展名自动归类，不接受手动投放。自定义分类/分组也可以拖到其他分组或子分组下，调整分类层级。
+- **多资源目录**：点右上角设置按钮（或桌面版「文件 → 设置…」，快捷键 `Ctrl+,`）添加任意多个文件夹，各自递归扫描全部子目录；移除目录只影响索引，不会动磁盘文件。扫描目录使用多线程队列，添加大目录时接口立即返回，扫描在后台请求中并行完成；扫描期间页面显示骨架屏、顶部进度条、旋转加载图标和已发现文件数，长时间扫描也会持续显示已用时间。
+- **自动分类**：视频 / 图片 / 音频 / 文档 / 压缩包 / 代码 / 其他，顶部标签页一键筛选并显示数量。
+- **自定义分类树**：左侧可新建分组/分类，支持多层嵌套；分类可绑定扩展名（如 `srt, ass`）。新建分类会自动放入选中的自定义分组，没有分组时会提示先建一个；旧的根级分类启动时会自动收进「我的分类」。右键可继续分组或删除（删除分组会连同子分类）。
+- **标签**：分类下方是独立的标签区，可新建/删除标签；一个文件可以有多个标签（与分类互斥规则不同），标签以瀑布式 chip 排列；标签栏的胶囊开关默认开启（显示空标签），关闭后只显示当前分类下数量大于 0 的标签；多个标签之间取合集（并集），分类与标签同时筛选时取交集。详情面板会显示当前文件的标签，支持「编辑」按钮统一勾选，标签 chip 右键可重命名/删除；分类和标签都可以右键重命名，文件与分类/标签的关联都按数据库 ID 保存，改名不影响已有归档。
+- **快速查看与分页**：顶部标签页来自「快速查看」列表，右键分类可添加/移除；文件列表分页显示，每页 **50 / 100 / 200 / 500 / 全部** 可选。
+- **缩略图**：视频取 10% 处的画面，图片居中裁切为 16:9，统一由 ffmpeg 生成并缓存；SVG 直接交给浏览器渲染。
+- **搜索与排序**：按文件名、文件夹、类型搜索，中文支持全拼和首字母（如 `dianying` / `dy` 都能匹配「电影」），空格会被忽略；按名称（中文拼音）/ 修改时间 / 大小 / 时长排序。
+- **缩放**：`Ctrl + 鼠标滚轮` 或工具栏滑块调整缩略图大小，偏好会记住。
+- **全局静音**：顶栏扬声器按钮（桌面版快捷键 `Ctrl+M`）一键静音所有播放中的视频/音频，状态会记住。
+- **单击选中、双击打开**：单击卡片在右侧详情面板查看信息，双击视频/图片/音频进入预览；右键卡片可复制路径、复制文件（资源管理器可直接粘贴）、在资源管理器中显示、设置别名或删除文件（有二次确认，Windows 下移到回收站）；别名只改变 AnyFile 里的显示名称，不改磁盘文件名。右键菜单里的「添加到自定义分组」可以把文件手动归档到某个自定义分类（与扩展名规则并存，可勾选/取消）。
+- **视频播放**：网页版用浏览器 `<video>`；桌面版用 QtMultimedia 原生播放器，优先读取本地文件（避免 HTTP 流的 FFmpeg `File ended prematurely`），支持播放列表面板、全屏（F/双击/Esc）、倍速、点击跳转进度、`←/→` 单帧步进、`Ctrl+←/→` ±5s、`J/L` ±10s、音量与静音、循环（关/列表/单集）、续播（可在顶栏扩展菜单关闭）、截图、加载/缓冲动画、画面比例、内嵌音轨/字幕轨，以及同目录外挂 `.srt/.ass/.vtt` 字幕（可调延迟）；上一集/下一集按当前筛选列表顺序切换。滚轮缩放画面（0.25×–5×），按住鼠标中键拖动画布，`Ctrl+0` 复位；底部工具条独立于视频画布，不随缩放变化。
+- **图片查看器**：打开后占满整个面板，滚轮缩放（0.25×–8×），按住鼠标中键拖动画布，双击复位，`Esc` 关闭，`←/→` 切换。图片使用最长边 1600px 的预览缓存；首次打开先显示原图并在后台生成缓存，加载中显示动画。大图不会再创建永久合成层。
+- **文本预览**：txt/md/json/代码/字幕等文本类型在独立的全页阅读器中打开，支持滚动；其他类型仍显示信息页并可调用默认程序。
+- **默认程序**：设置里可以按基础分类分别指定打开程序；未配置或程序失效时自动回退到系统默认程序。右键菜单额外提供「使用系统默认程序打开」，用于绕过分类配置。
+- **顶栏扩展菜单**：竖向三点菜单提供「记住上次播放」「记住资源视图页面」「双击使用默认程序打开」三个开关。前两项默认开启；「记住资源视图页面」保存分类、页码、标签筛选、选中文件和滚动位置。
+- **桌面外壳**：左侧“分类”与右侧“详情”都是 `QDockWidget`，可拖动、浮动、关闭，并记住窗口与面板布局。
+- **SQLite**：用户数据目录下的 `anyfile.db` 保存资源目录、文件索引、媒体元数据与界面状态，二次打开秒开。
+- **深色 / 浅色主题**：设置里可切换深色和浅色两套完整配色，网页、原生面板和播放器同步生效；深色以 `#1f1f1f` 和低饱和淡紫为主。
+- **UI 缩放**：设置里提供 50%–200%、步进 25% 的缩放，并可选择是否叠加系统缩放；默认 100%，修改后重启生效。
+
+## 目录结构
+
+```
+AnyFile/
+├─ app.py                 # 网页版入口（Flask）
+├─ desktop.py             # 桌面版入口（内置 Flask 线程 + PySide6 WebEngine + QDock + QtMultimedia）
+├─ start.bat              # 双击启动桌面版
+├─ start-web.bat          # 双击启动网页版
+├─ start-mcp.bat          # 启动 MCP stdio 服务
+├─ requirements.txt       # Flask / imageio-ffmpeg / PySide6
+├─ anyfile/
+│  ├─ __init__.py         # create_app、Flask 页面与全部 HTTP API
+│  ├─ agent.py            # /api/agent HTTP Agent API
+│  ├─ mcp_server.py       # MCP stdio Server
+│  ├─ config.py           # 路径、文件分类、MIME、数据目录回退
+│  ├─ db.py               # SQLite schema / 迁移 / CRUD
+│  ├─ library.py          # 递归扫描 / 元数据 / 缩略图 / 预览 / 打开文件
+│  ├─ pinyin.py           # 中文拼音索引
+│  └─ pinyin_data.py
+├─ templates/index.html   # 页面结构（Vue 模板）
+├─ static/css/style.css   # 深色 + 浅色主题、设计 token
+├─ static/js/app.js       # Vue 3 逻辑、图片查看器、状态桥接
+├─ static/vendor/         # 本地 Vue 3 生产构建（离线可用）
+├─ static/icons/          # 少量自定义 SVG（例如下拉箭头）
+├─ docs/
+│  ├─ AGENT_API.md        # HTTP Agent API 文档
+│  ├─ AGENT_MCP.md        # MCP 配置与工具文档
+│  └─ player.png          # 播放器截图
+├─ 资源文件夹/            # 默认资源目录，放自己的文件进来
+├─ tools/
+│  ├─ make_demo.py        # 生成演示视频 / 图片 / 音频 / 文档
+│  └─ get_wheels.py       # 下载 PySide6 wheel（离线安装备用）
+└─ python/                # 内置便携 Python 3.12 运行时
+```
+
+## 给后续 Agent 的开发说明
+
+### 1. 启动与进程模型
+
+- **网页版**：`app.py` 调用 `anyfile.create_app()`，Werkzeug 单进程 threaded 服务。
+- **桌面版**：`desktop.py` 先用 `make_server("127.0.0.1", port, app, threaded=True)` 启动后台 Flask 线程，再创建 `QApplication` 和 `AnyFileWindow`，窗口里的 `QWebEngineView` 加载 `http://127.0.0.1:<port>/`；关闭窗口时 `server.shutdown()` 并等待线程退出。
+- 桌面版端口默认 8848，被占用时自动找空闲端口。不要写死 8848。
+- 所有用户数据（DB、缩略图、预览缓存、WebEngine 缓存、设置）都在 `data_dir()` 下，默认 `~/.any-file`；测试时用 `ANYFILE_DATA` 指向项目内临时目录，避免污染真实数据。
+
+### 2. 数据流
+
+```
+扫描/数据库/API
+      │
+      ▼
+Flask API ──HTTP──► Vue 页面（app.js）
+      ▲                 │
+      │                 │ window.anyfile.* 桥接
+      │                 ▼
+      └──────── PySide6 原生窗口（desktop.py）
+```
+
+- 页面每 450ms 通过 `JS_STATE = "window.anyfileState ? JSON.stringify(window.anyfileState) : ''"` 把状态回传给桌面端；`_apply_state()` 负责更新左侧分类树、详情、状态栏和播放器请求。
+- 桌面端用 `run_js()` 调用页面桥接对象 `window.anyfile`：`setMode`、`setMuted`、`setTheme`、`selectOnly`、`setNote`、`reloadCategories`、`reloadTags`、`openById` 等。
+- 新增“桌面 → 页面”能力时，优先扩展桥接对象，不要让 Python 直接操作 WebEngine DOM。
+- 新增“页面 → 桌面”能力时，先写入 `window.anyfileState`，再在 `_apply_state()` 读取；注意 450ms 轮询和旧响应覆盖问题。
+
+### 3. 分类树同步（易回归）
+
+分类切换出现过“点 B 先跳 A 再回 B”，现有代码有三层保护，改这里要保留：
+
+1. `QTreeWidget.itemPressed` 在**鼠标按下**时调用 `_activate_category()`，先锁 `_pending_mode`；
+2. `_pending_mode` 在 `_apply_state()` 中最多保留 5 秒，期间不用轮询结果改树选中；
+3. 普通状态同步增加 `_mode_candidate`，只有连续两次轮询结果一致才移动树选中。
+
+相关函数：`_on_category_pressed()`、`_on_category_clicked()`、`_activate_category()`、`_apply_state()`。
+
+### 4. 界面状态与设置
+
+**页面 UI 状态**保存在 SQLite 的 `settings` 表，key 为 `ui`，JSON 结构：
+
+```json
+{
+  "mode": "video",
+  "sort": "name",
+  "density": 320,
+  "muted": false,
+  "doubleClickDefault": false,
+  "rememberPlayback": true,
+  "rememberView": true,
+  "pageSize": 100,
+  "page": 2,
+  "tagFilters": [1, 2],
+  "selectedId": "abc123",
+  "scrollY": 640
+}
+```
+
+- `rememberView=false` 时不再恢复/保存 `mode/page/tagFilters/selectedId/scrollY`，排序、密度、每页数量等偏好仍保留。
+- `rememberPlayback` 会同步到桌面 `settings.ini` 的 `player/remember`；关闭时桌面端会删除所有 `player/pos/*`。
+- 桌面 `settings.ini` 还保存：`ui/theme`、`ui/scale`、`ui/followSystem`、`window/geometry`、`window/state`、`player/loop`、`player/subDelay`、`player/volume`、`player/speed`、`player/remember`、`player/pos/<file-id>`。
+- 页面状态读写 API：`GET/PUT /api/ui-state`，Body 为 `{"state": {...}}`。
+
+### 5. 数据库
+
+SQLite 文件：`<data_dir>/anyfile.db`，WAL 模式，schema `user_version = 6`。主要表：
+
+| 表 | 用途 |
+| --- | --- |
+| `roots` | 资源目录，`hidden` 控制是否在 UI 显示 |
+| `files` | 文件索引、媒体元数据（时长、宽高、分类） |
+| `settings` | 键值设置，`ui` 存页面状态 |
+| `category_nodes` | 自定义分类/分组树 |
+| `category_files` | 文件到自定义分类的关联 |
+| `tags` / `file_tags` | 标签与文件-标签关联 |
+| `file_aliases` | 文件显示别名 |
+| `file_notes` | 文件备注（`file_id PRIMARY KEY`） |
+| `quick_views` | 顶部快速查看列表 |
+
+- 新增表/字段时在 `db.py` 里提升 `user_version` 并写迁移逻辑；不要直接删用户数据。
+- 文件 ID 是 `root|rel` 的 SHA1 前 12 位。改名/移动后 ID 会变化，关联需要重新建立。
+- 缓存的可靠键是 `id + mtime`：缩略图 `thumbs/<id>_<mtime>.jpg`，图片预览 `previews/<id>_<mtime>.jpg`。
+
+### 6. 播放器（desktop.py · PlayerWindow）
+
+- **视频源**：桌面端优先 `QUrl.fromLocalFile(item["path"])`；只有路径不存在时才回退到 `/api/stream/<id>`。不要改回总是走 HTTP，Matroska/WebM 会出现 FFmpeg `File ended prematurely`。
+- **加载**：`_set_source()` 显示 loading overlay；`_start_playback()` 只设置源并置 `_autoplay_waiting=True`，等 `LoadedMedia/BufferedMedia` 后才 `play()`。加载遮罩最后在 `_maybe_finish_loading()` 中根据首帧、播放进度和状态收起。
+- **错误**：`_on_error()` 会暂停并提示，不再继续播放残帧；`Demuxing failed` 等不支持编码应提示改用系统播放器。
+- **缩放/拖动**：`video_stage` 是视口，`video_surface` 是实际视频画布；缩放只改 surface 大小，中键只 `move()` 不再重复 resize；`video_input` 是透明输入层，保证原生 QVideoWidget 上也能收到滚轮/中键；底部工具条在视口外，不参与缩放。
+- **帧步进**：`←/→` 调用 `_step_frame()`，帧率来自 `QMediaMetaData.VideoFrameRate`，读不到按 25fps；`Ctrl+←/→` 为 `_seek_relative(±5)`；`J/L` 为 ±10s。
+- **续播**：`_resume_key()` 为 `player/pos/<id>`；只有 `player/remember` 为真且位置在 5s–(duration-10s) 之间才恢复/保存。
+- 修改播放器后至少验证：本地 MP4、带字幕视频、队列上下集、全屏、错误文件、关闭重开。
+
+### 7. 图片查看器（static/js/app.js + style.css）
+
+- 图片地址优先 `current.preview`，由 `/api/preview/<id>` 返回 1600px 缓存 JPEG；首次请求最多等 0.8 秒，超时先返回原图并在后台生成预览。
+- **不要重新加回** `.modal` 的全屏 `backdrop-filter: blur()`。QtWebEngine 是软件渲染，整页模糊会让鼠标移动都卡。
+- 图片在 1× 时必须 `transform: none`；只有缩放/拖动时才加 transform 和 `will-change`。
+- 缩放/拖动事件用 `requestAnimationFrame` 合并；中键拖动时才挂 `window.mousemove`，平时不挂。
+- 图片缩放范围 0.25×–8×，双击复位，`Esc` 关闭，`←/→` 切换。
+- 预览缓存生成逻辑：`Library.ensure_preview()`；失败回退原图，不要让接口 500。
+
+### 8. 标签编辑
+
+- 详情面板标签区有「编辑」「+」两个按钮：
+  - 「编辑」打开 `TagEditDialog`，勾选/取消当前文件标签，并可在弹窗内新建、重命名、删除标签；
+  - 「+」是快速勾选菜单；
+  - 标签 chip 右键可重命名/删除。
+- 文件-标签关系 API：`POST /api/files/tags`（批量 `file_ids` + `tag_id` + `assign`）和单文件 `POST/DELETE /api/files/<id>/tags...`。
+- 编辑标签后通过 `window.anyfile.reloadTags()` 刷新页面，并让状态轮询更新详情。
+
+### 9. 主题、字体与间距 token
+
+- 字体大小统一用 CSS 变量：`--fs-xs/sm/md/base/lg/xl/2xl`（11/12/13/14/16/18/22px），不要再写 10.5/11.5 这类半像素字号。
+- 页面左右主边距统一 `--page-gutter: 18px`；卡片间距 `--grid-gap: 18px`；紧凑控件高度 `--control-h: 24px`。
+- 分类树行高 32px；顶部标签页/路径 chip 高 34px；底部分页条高 32px。
+- 深色主题中性色使用 `--bg`、`--surface-*`、`--line-*`、`--text-*`、`--muted`；强调色 `--accent: #b8a9dd`。浅色主题通过 `html[data-theme="light"]` 覆盖，不要硬编码黑色/白色。
+- 原生 Qt 控件由 QSS + palette 跟随主题；新增控件要同时检查深色/浅色。
+
+### 10. 开发与验证
+
+项目没有 Node/npm 构建链，Vue 是本地 global 生产构建，直接改 `templates/index.html`、`static/js/app.js`、`static/css/style.css` 即可。
+
+最低验证：
+
+```powershell
+cd D:\WORKSPACE\AgentProject\AnyFile
+.\python\python.exe -m compileall -q app.py desktop.py anyfile
+```
+
+启动独立测试服务（不要占用户正在用的 8848）：
+
+```powershell
+$env:ANYFILE_DATA='D:\WORKSPACE\AgentProject\AnyFile\.tmp-dev'
+$env:PYTHONIOENCODING='utf-8'
+.\python\python.exe app.py --port 8911 --root '资源文件夹'
+```
+
+桌面端截图（内置了常用模式）：
+
+```powershell
+.\python\python.exe desktop.py --port 8912 --root '资源文件夹' --screenshot .tmp-shot.png --screenshot-mode grid
+.\python\python.exe desktop.py --port 8912 --root '资源文件夹' --screenshot .tmp-player.png --screenshot-mode video
+```
+
+- `--screenshot-mode` 可选：`grid`、`video`、`image`、`audio`、`file`、`selected`、`settings`、`muted`、`detailmenu`、`sortmenu`、`pagemenu`、`selectall`。
+- 页面静态资源设置为 `no-store`，改 JS/CSS 后刷新页面即可；改 Python、模板结构或原生控件后必须完全重启桌面程序。
+- Windows 中文路径/终端输出可能乱码；`PYTHONIOENCODING=utf-8`，读取文件优先用编辑器/read 工具而不是依赖终端 `cat`。
+- QtWebEngine 当前由 `start.bat` 设置 `QTWEBENGINE_CHROMIUM_FLAGS=--no-sandbox --disable-gpu`、`QT_OPENGL=software`；本机 GPU 初始化失败时不要删这两行。
+- 不要同时用两个桌面实例写同一个 `ANYFILE_DATA`，SQLite 和 WebEngine 缓存都可能冲突。
+
+### 11. 已知限制 / 待办
+
+- QtMultimedia 的解码能力取决于当前 Qt/FFmpeg 构建；部分 4K HEVC、RMVB、特殊封装仍可能 `Demuxing failed`，此时播放器会暂停并提示，右键/更多菜单可改用系统播放器。不要为了“能播”把错误吞掉继续播放残帧。
+- 图片查看器在纯软件渲染下仍受图片本身尺寸影响；优先保持 1600px 预览、1× 无 transform、无全屏 blur，不要重新引入大面积实时滤镜。
+- 当前没有自动化 UI 测试，主要依赖 `compileall` + 临时服务 + `desktop.py --screenshot` + 手动交互。新增核心逻辑时尽量加纯函数/小脚本验证。
+- 分类切换的“按下锁定 + 连续两次确认”逻辑比较敏感，修改 `_apply_state()` 时跑一次“慢速按下→松开”“顶部标签切换”“程序化 setMode”三种场景。
+- `data/` 是旧版项目内数据目录，只作为兼容/回退，不要往里面写新测试数据；测试统一用 `.tmp-*` 并通过 `ANYFILE_DATA` 隔离。
+
+## 资源目录设置
+
+- 网页里点右上角齿轮，或在桌面版菜单「文件 → 设置…」（`Ctrl+,`）。
+- 支持绝对路径，例如 `D:\Videos`、`E:\电影\收藏`；可添加多个。
+- 目录列表保存在 `<data_dir>/anyfile.db` 的 `roots` 表中，重启后保留。
+- 首次启动如果没有目录，会自动创建并加入项目下的 `资源文件夹`。
+
+## 设置面板
+
+桌面版「文件 → 设置…」（`Ctrl+,`）采用左侧分区、右侧内容的布局，新增设置页只需加一个页面：
+
+- **资源目录**：添加 / 移除 / 打开资源目录；
+- **基础分类**：表格方式编辑名称、扩展名和预览类型；可点「新增分类」添加自定义基础分类（例如字幕、电子书），自定义分类同样能出现在左侧分类树和快速查看里。保存后会立即重新扫描，按新规则重新分类；未匹配的扩展名归入“其他”。
+- **外观**：深色/浅色主题、UI 缩放（50%–200%，步进 25%）、是否跟随系统缩放；
+- **默认程序**：按基础分类指定可执行文件。
+
+## Agent / MCP
+
+AnyFile 提供两种给 Agent 整理分类和标签的接入方式：
+
+- **HTTP Agent API**：`/api/agent/...`，支持概览、文件检索、批量创建/改名/删除分类和标签、`dry_run` 预览；详见 [docs/AGENT_API.md](docs/AGENT_API.md)；
+- **MCP Server**：`anyfile/mcp_server.py`，stdio 协议，暴露 `overview`、`list_files`、`assign_category`、`assign_tag` 等工具；用 `start-mcp.bat` 启动，配置和工具说明见 [docs/AGENT_MCP.md](docs/AGENT_MCP.md)。
+
+## 数据位置
+
+所有用户数据都在 `~/.any-file`（Windows 即 `C:\Users\<用户名>\.any-file`）：
+
+| 文件 / 目录 | 内容 |
+| --- | --- |
+| `anyfile.db` | SQLite：资源目录、文件索引、媒体元数据、界面状态、标签、备注 |
+| `thumbs/` | 缩略图缓存 |
+| `previews/` | 图片查看器预览缓存（最长边 1600px） |
+| `settings.ini` | 桌面窗口/面板布局、主题、UI 缩放、播放器设置、续播位置 |
+| `webview/`、`webview-cache/` | WebEngine 的配置与缓存 |
+
+- 界面状态（分类、页码、排序、缩略图大小、静音、最后选中的文件）会随操作自动保存；可在顶栏扩展菜单关闭「记住资源视图页面」。
+- 播放续播位置保存在 `settings.ini` 的 `player/pos/<id>`；可在顶栏扩展菜单关闭「记住上次播放」。
+- 旧版项目内 `data/` 如果存在，首次启动会自动迁移到 `~/.any-file`。
+- 需要改位置时设置环境变量 `ANYFILE_DATA`。
+- 如果 `~/.any-file` 不可写（例如从受限沙箱启动），会依次回退到 `%LOCALAPPDATA%\AnyFile`、项目内 `data\`、临时目录，并在启动控制台打印实际使用的位置，不会因权限问题崩溃。
+
+## 配置
+
+| 方式 | 说明 |
+| --- | --- |
+| `--root` | 额外添加一个资源目录，例如 `start.bat D:\Videos` 或 `python app.py --root D:\Videos` |
+| `ANYFILE_ROOT` | 环境变量；首次启动（还没有任何目录）时作为默认目录 |
+| `ANYFILE_DATA` | 覆盖用户数据目录（测试隔离用） |
+| `--port` | 服务端口，默认 `8848`，被占用时自动换一个空闲端口 |
+| `--open` | 网页版启动后自动打开浏览器 |
+
+## API
+
+### 文件与浏览
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/health` | 健康检查 |
+| GET | `/api/files?refresh=1` | 扫描并返回全部文件（含分类、大小、时长、缩略图/预览地址） |
+| GET | `/api/scan-status` | 后台扫描进度 |
+| GET | `/api/file/<id>` | 单文件详情 |
+| PUT | `/api/file/<id>/alias` | 设置/清除显示别名 |
+| PUT | `/api/file/<id>/note` | 设置/清除备注（最长 5000 字符） |
+| DELETE | `/api/file/<id>` | 删除文件（Windows 进回收站，有确认） |
+| GET | `/api/thumb/<id>` | 缩略图 JPEG |
+| GET | `/api/preview/<id>` | 图片查看器预览 JPEG；首次后台生成，失败回退原图 |
+| GET | `/api/raw/<id>` | 原始文件 |
+| GET | `/api/text/<id>` | 文本预览（1 MB 上限） |
+| GET | `/api/stream/<id>` | 音视频流（支持 Range，供网页版使用） |
+| POST | `/api/open/<id>` | 用分类默认程序打开；未配置时回退系统默认 |
+| POST | `/api/open/<id>?system=1` | 强制系统默认程序 |
+| POST | `/api/reveal/<id>` | 资源管理器中定位 |
+| POST | `/api/open-folder` | 打开第一个资源目录 |
+
+### 分类、标签、快速查看
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET/POST | `/api/categories` | 读取/新建自定义分类树 |
+| PUT | `/api/categories/<id>` | 改分类名称、扩展名 |
+| PUT | `/api/categories/<id>/move` | 拖动改变父级 |
+| DELETE | `/api/categories/<id>` | 删除分组/分类及子分类 |
+| POST | `/api/categories/<id>/files` | 批量加入/移出分类 |
+| GET/POST | `/api/tags` | 标签列表/新建 |
+| PUT/DELETE | `/api/tags/<id>` | 重命名/删除标签 |
+| POST | `/api/files/<id>/tags` | 给单文件加标签，Body：`{"tag_id": 1}` |
+| DELETE | `/api/files/<id>/tags/<tag_id>` | 移除单文件标签 |
+| POST | `/api/files/tags` | 批量设置文件标签，Body：`{"file_ids": [...], "tag_id": 1, "assign": true}` |
+| GET/POST | `/api/quick-views` | 快速查看列表/添加 |
+| POST | `/api/quick-views/remove` | 移除快速查看 |
+
+### 设置与资源目录
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET/PUT | `/api/ui-state` | 读取/保存页面 UI 状态 |
+| GET/PUT | `/api/default-apps` | 分类默认程序 |
+| GET/PUT | `/api/basic-categories` | 基础分类编辑 |
+| GET/PUT | `/api/basic-extensions` | 扩展名规则编辑 |
+| GET/PUT | `/api/basic-labels` | 分类显示名编辑 |
+| GET/POST | `/api/roots` | 资源目录列表/添加 |
+| PUT/DELETE | `/api/roots/<id>` | 隐藏/移除资源目录 |
+
+Agent API 的路由、幂等性和 `dry_run` 约定见 [docs/AGENT_API.md](docs/AGENT_API.md)。
+
+## Git / 发布包约定
+
+本目录按普通 Git 仓库组织，`.gitignore` 已排除运行时和本机数据：
+
+- **不提交**：`python/` 内置运行时、`资源文件夹/` 里的实际媒体、`data/`、`.tmp*/`、`__pycache__/`、数据库/缩略图/预览/WebEngine 缓存、桌面 `settings.ini`、日志和编辑器目录。
+- **保留**：源码、模板、静态资源、`docs/` 文档与截图、`requirements.txt`、启动脚本，以及 `资源文件夹/.gitkeep` 占位文件。
+- clone 后如果没有内置运行时：安装 `requirements.txt` 的依赖，或从完整发布包复制 `python/`；`资源文件夹` 不存在时首次启动会自动创建。
+- 样本媒体不要用 Git LFS 提交；需要演示数据时运行 `python\python.exe tools\make_demo.py`。
+- 提交前建议检查：
+
+```powershell
+git status --short
+git diff --cached --stat
+```
+
+- 代码风格：Python 4 空格；JS/CSS/HTML/Markdown 2 空格；UTF-8；源码 LF，`.bat` 使用 CRLF（见 `.gitattributes` 和 `.editorconfig`）。
+- 提交信息使用 `type: summary`，例如 `fix: keep category selection stable`、`docs: add agent development guide`。
+
+## 说明
+
+- 视频缩略图依赖 ffmpeg，项目通过 `imageio-ffmpeg` 自带可执行文件，无需单独安装。
+- 桌面版启动脚本默认加了 `--disable-gpu`（当前机器的 GPU 初始化会失败，软件渲染足够），显卡正常可删掉 `start.bat` 里的两行环境变量。
+- QtWebEngine 官方构建不含 H.264，所以桌面版双击视频会打开原生播放器；网页版直接使用浏览器播放。
+- 浏览器能直接播放的格式取决于编码：MP4(H.264/AAC) 最稳；RMVB、部分 AVI/MKV 会提示用系统播放器打开。
+- `~/.any-file` 可以随时删除：下次启动会重新建立 SQLite 索引并重新生成缩略图/预览，界面状态也会重置。

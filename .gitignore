@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# 内置运行时与本机数据：不进入版本库
+python/
+data/
+资源文件夹/*
+!资源文件夹/.gitkeep
+.tmp*/
+tmp/
+*.db
+*.db-shm
+*.db-wal
+settings.ini
+thumbs/
+previews/
+webview/
+webview-cache/
+
+# 生成物
+docs/probe.png
+*.log
+
+# 操作系统 / 编辑器
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*~
