@@ -395,6 +395,13 @@ html[data-theme="light"] .more-toggle:hover {
   position: relative;
 }
 
+.sort-pair {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
 .sort-trigger {
   display: flex;
   align-items: center;
@@ -2336,7 +2343,7 @@ code.inline {
     padding-bottom: 24px;
   }
 
-  .sort span,
+  .sort > .sort-trigger > span,
   .zoom {
     display: none;
   }

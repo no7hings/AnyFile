@@ -50,6 +50,7 @@
         </button>
       </label>
 
+      <div class="sort-pair">
       <div class="sort" ref="sortBox">
         <button class="sort-trigger" type="button" :aria-expanded="sortOpen" aria-label="排序方式" @click.stop="sortOpen = !sortOpen">
           <span>排序</span>
@@ -79,6 +80,8 @@
             </button>
           </li>
         </ul>
+      </div>
+
       </div>
 
       <div class="zoom" v-if="viewMode === 'grid'" title="缩放缩略图：Ctrl + 鼠标滚轮，或拖动滑块">
