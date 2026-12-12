@@ -122,6 +122,21 @@ def create_app(root: Path | None = None) -> Flask:
 
     # ------------------------------------------------------------------ API
 
+    @app.get("/api/ui/commands/next")
+    def api_next_ui_command():
+        command = library.db.claim_ui_command()
+        return jsonify(ok=True, command=command)
+
+    @app.post("/api/ui/commands/<int:command_id>/result")
+    def api_finish_ui_command(command_id: int):
+        payload = request.get_json(silent=True) or {}
+        library.db.finish_ui_command(
+            command_id,
+            bool(payload.get("ok")),
+            payload.get("result") if isinstance(payload.get("result"), dict) else {},
+        )
+        return jsonify(ok=True)
+
     @app.get("/api/revision")
     def api_revision():
         return jsonify(revision=library.db.content_revision())

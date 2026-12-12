@@ -4007,6 +4007,7 @@ class AnyFileWindow(QMainWindow):
         self._root_count = 0
         self._muted = False
         self._last_group_id = None
+        self._building_categories = False
         self.data_root = data_dir()
         remember_value = self._settings().value("player/remember", True)
         if isinstance(remember_value, str):
@@ -4096,6 +4097,8 @@ class AnyFileWindow(QMainWindow):
         self.tree.category_move_handler = self._handle_category_move
         self.tree.itemClicked.connect(self._on_category_clicked)
         self.tree.itemPressed.connect(self._on_category_pressed)
+        self.tree.itemExpanded.connect(self._on_category_expansion_changed)
+        self.tree.itemCollapsed.connect(self._on_category_expansion_changed)
         self._rebuild_categories()
 
         splitter = QSplitter(Qt.Vertical)
@@ -4200,6 +4203,7 @@ class AnyFileWindow(QMainWindow):
             return []
 
     def _rebuild_categories(self) -> None:
+        self._building_categories = True
         self.tree.clear()
         self.category_items: list[QTreeWidgetItem] = []
         self._last_mode = ""
@@ -4234,12 +4238,50 @@ class AnyFileWindow(QMainWindow):
             item.setData(0, Qt.UserRole + 4, "category")
             self.basic_group.addChild(item)
             self.category_items.append(item)
-        self.basic_group.setExpanded(True)
-
         self._add_category_nodes(None, self._fetch_category_tree(), 0)
-        for item in self.category_items:
-            if item.data(0, Qt.UserRole + 2):
-                item.setExpanded(True)
+
+        saved = self._saved_expanded_groups()
+        if saved is None:
+            self.basic_group.setExpanded(True)
+            for item in self.category_items:
+                if item.data(0, Qt.UserRole + 2):
+                    item.setExpanded(True)
+        else:
+            self.basic_group.setExpanded("all" in saved)
+            for item in self.category_items:
+                key = str(item.data(0, Qt.UserRole) or "")
+                if item.data(0, Qt.UserRole + 2):
+                    item.setExpanded(key in saved)
+        self._building_categories = False
+
+    def _saved_expanded_groups(self) -> set[str] | None:
+        raw = self._settings().value("ui/expandedGroups", "")
+        if not raw:
+            return None
+        try:
+            values = json.loads(str(raw))
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(values, list):
+            return None
+        return {str(value) for value in values}
+
+    def _save_expanded_groups(self) -> None:
+        keys = []
+        for item in [self.basic_group] + list(self.category_items):
+            if item.data(0, Qt.UserRole + 2) and item.isExpanded():
+                keys.append(str(item.data(0, Qt.UserRole) or ""))
+        try:
+            self._settings().setValue(
+                "ui/expandedGroups", json.dumps(keys, ensure_ascii=False)
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _on_category_expansion_changed(self, _item: QTreeWidgetItem) -> None:
+        if getattr(self, "_building_categories", False):
+            return
+        self._save_expanded_groups()
 
     def _add_category_nodes(self, parent: QTreeWidgetItem | None, nodes: list[dict], level: int) -> None:
         for node in nodes:

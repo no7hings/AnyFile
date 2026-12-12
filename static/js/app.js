@@ -111,6 +111,8 @@ createApp({
       contentRevision: 0,
       _revisionTimer: null,
       _syncingRemote: false,
+      _uiCommandTimer: null,
+      _uiCommandBusy: false,
       savedSelectedId: "",
       selectedIds: [],
       selected: null,
@@ -423,6 +425,7 @@ createApp({
     clearTimeout(this.uiTimer);
     clearTimeout(this._queryTimer);
     clearInterval(this._revisionTimer);
+    clearInterval(this._uiCommandTimer);
     this.unbindImageViewer();
   },
 
@@ -438,6 +441,7 @@ createApp({
       this.restoreSelection();
       this.contentRevision = await this.fetchContentRevision();
       this.startRevisionWatch();
+      this.startUiCommandWatch();
     },
 
     async loadCategories() {
@@ -573,15 +577,15 @@ createApp({
           const pageSize = Number(state.pageSize);
           this.pageSize = [50, 100, 200, 500].includes(pageSize) ? pageSize : 50;
         }
+        if (Array.isArray(state.tagFilters)) {
+          this.tagFilters = state.tagFilters.map(Number).filter((id) => Number.isFinite(id));
+        }
         if (this.rememberView) {
           const page = Number(state.page);
           this.savedPage = Number.isFinite(page) && page > 0 ? page : 1;
           const scrollY = Number(state.scrollY);
           this.savedScrollY = Number.isFinite(scrollY) && scrollY > 0 ? scrollY : 0;
           if (typeof state.selectedId === "string") this.savedSelectedId = state.selectedId;
-          if (Array.isArray(state.tagFilters)) {
-            this.tagFilters = state.tagFilters.map(Number).filter((id) => Number.isFinite(id));
-          }
         }
       } catch {
         /* 状态读不到不影响使用 */
@@ -625,11 +629,11 @@ createApp({
         rememberPlayback: this.rememberPlayback,
         rememberView: this.rememberView,
         pageSize: this.pageSize,
+        tagFilters: this.tagFilters,
       };
       if (this.rememberView) {
         state.mode = this.mode;
         state.page = this.page;
-        state.tagFilters = this.tagFilters;
         state.selectedId = this.selectedIds.length === 1 ? this.selectedIds[0] : "";
         state.scrollY = Math.round(window.scrollY || 0);
       }
@@ -778,6 +782,117 @@ createApp({
       } finally {
         this._syncingRemote = false;
       }
+    },
+
+    startUiCommandWatch() {
+      clearInterval(this._uiCommandTimer);
+      this._uiCommandTimer = setInterval(() => this.pollUiCommand(), 700);
+    },
+
+    async pollUiCommand() {
+      if (this._uiCommandBusy) return;
+      this._uiCommandBusy = true;
+      let command = null;
+      try {
+        const response = await fetch("/api/ui/commands/next", {
+          headers: { Accept: "application/json" },
+        });
+        const data = await response.json();
+        command = data.command || null;
+        if (command) {
+          const result = await this.applyUiCommand(command);
+          await fetch(`/api/ui/commands/${command.id}/result`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ok: true, result }),
+          });
+        }
+      } catch (error) {
+        if (command) {
+          try {
+            await fetch(`/api/ui/commands/${command.id}/result`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ok: false, result: { error: String(error) } }),
+            });
+          } catch {
+            /* 忽略 */
+          }
+        }
+      } finally {
+        this._uiCommandBusy = false;
+      }
+    },
+
+    async applyUiCommand(command) {
+      const action = command.action;
+      const args = command.args || {};
+      if (action === "set_mode") {
+        const mode = String(args.mode || "");
+        if (!mode) throw new Error("缺少 mode");
+        this.page = 1;
+        this.mode = mode;
+        return { mode: this.mode };
+      }
+      if (action === "set_tag_filters") {
+        const values = Array.isArray(args.tag_filters) ? args.tag_filters : [];
+        this.tagFilters = values.map(Number).filter((id) => Number.isFinite(id));
+        return { tag_filters: this.tagFilters };
+      }
+      if (action === "select_file") {
+        const item = this.items.find((entry) => entry.id === String(args.file_id || ""));
+        if (!item) throw new Error("文件不存在");
+        this.select(item);
+        return { file_id: item.id, name: item.name };
+      }
+      if (action === "open_file") {
+        const item = this.items.find((entry) => entry.id === String(args.file_id || ""));
+        if (!item) throw new Error("文件不存在");
+        this.open(item);
+        return { file_id: item.id, name: item.name };
+      }
+      if (action === "close_viewer") {
+        this.close();
+        return { closed: true };
+      }
+      if (action === "set_query") {
+        this.queryInput = String(args.query || "");
+        this.query = this.queryInput.trim();
+        this.page = 1;
+        return { query: this.query };
+      }
+      if (action === "set_sort") {
+        const sort = String(args.sort || "");
+        if (!["name", "mtime", "size", "duration"].includes(sort)) {
+          throw new Error("无效排序");
+        }
+        this.sort = sort;
+        return { sort };
+      }
+      if (action === "set_page") {
+        this.goPage(Number(args.page) || 1);
+        return { page: this.page };
+      }
+      if (action === "set_density") {
+        this.density = Math.min(560, Math.max(180, Number(args.density) || this.density));
+        return { density: this.density };
+      }
+      if (action === "clear_filters") {
+        this.tagFilters = [];
+        this.queryInput = "";
+        this.query = "";
+        this.page = 1;
+        return { cleared: true };
+      }
+      if (action === "refresh") {
+        await this.load(true);
+        return { total: this.items.length };
+      }
+      if (action === "open_settings") {
+        this.openSettings();
+        return { opened: true };
+      }
+      throw new Error(`未知页面操作：${action}`);
     },
 
     queueQuery() {

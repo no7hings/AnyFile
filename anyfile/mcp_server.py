@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -79,6 +80,34 @@ TOOLS: list[dict] = [
             "type": "object",
             "properties": {"id": {"type": "integer"}},
             "required": ["id"],
+        },
+    },
+    {
+        "name": "ui_action",
+        "description": (
+            "模拟用户在 AnyFile 页面上的操作，例如切换分类、设置标签筛选、选中/打开文件、搜索、排序、翻页、刷新。"
+            "命令会排入队列，由正在运行的网页执行。返回 command_id、executed 和 result。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "set_mode", "set_tag_filters", "select_file", "open_file",
+                        "close_viewer", "set_query", "set_sort", "set_page",
+                        "refresh", "open_settings", "set_density", "clear_filters",
+                    ],
+                },
+                "mode": {"type": "string", "description": "分类 key，如 all/video/custom:3/custom_group:7/tag:2"},
+                "file_id": {"type": "string"},
+                "tag_filters": {"type": "array", "items": {"type": "integer"}},
+                "query": {"type": "string"},
+                "sort": {"type": "string", "enum": ["name", "mtime", "size", "duration"]},
+                "page": {"type": "integer"},
+                "density": {"type": "integer"},
+            },
+            "required": ["action"],
         },
     },
     {
@@ -262,6 +291,26 @@ class Organizer:
                 if category_id in nodes
             ]
         return items
+
+    UI_ACTIONS = {
+        "set_mode", "set_tag_filters", "select_file", "open_file",
+        "close_viewer", "set_query", "set_sort", "set_page",
+        "refresh", "open_settings", "set_density", "clear_filters",
+    }
+
+    def ui_action(self, arguments: dict) -> dict:
+        action = str(arguments.get("action") or "").strip()
+        if action not in self.UI_ACTIONS:
+            raise ValueError(f"不支持的 UI 操作：{action}")
+        args = {key: value for key, value in arguments.items() if key != "action"}
+        command_id = self.library.db.enqueue_ui_command(action, args)
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline:
+            status = self.library.db.ui_command_status(command_id)
+            if status and status["status"] in {"done", "error"}:
+                return {"ok": status["status"] == "done", "command_id": command_id, **status}
+            time.sleep(0.08)
+        return {"ok": True, "command_id": command_id, "status": "queued", "executed": False}
 
     def list_roots(self) -> dict:
         return {"roots": self.library.roots_payload()}
@@ -601,6 +650,8 @@ class Organizer:
             return self.overview()
         if name == "list_roots":
             return self.list_roots()
+        if name == "ui_action":
+            return self.ui_action(arguments)
         if name == "add_root":
             return self.add_root(arguments)
         if name == "update_root":

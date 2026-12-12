@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -88,7 +89,16 @@ CREATE TABLE IF NOT EXISTS change_log (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at REAL NOT NULL
 );
-PRAGMA user_version = 8;
+CREATE TABLE IF NOT EXISTS ui_commands (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    action     TEXT NOT NULL,
+    args       TEXT NOT NULL DEFAULT '{}',
+    status     TEXT NOT NULL DEFAULT 'pending',
+    result     TEXT,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+PRAGMA user_version = 9;
 """
 
 
@@ -115,6 +125,10 @@ class Database:
             self._seed_quick_views()
             self._conn.commit()
             self._ensure_revision_triggers()
+            self._conn.execute(
+                "UPDATE ui_commands SET status = 'pending' WHERE status = 'processing'"
+            )
+            self._conn.commit()
         if had_database:
             self._backup_startup()
 
@@ -149,6 +163,64 @@ class Database:
                 "INSERT INTO change_log(created_at) VALUES (CAST(strftime('%s','now') AS REAL))"
             )
             self._conn.commit()
+
+    def enqueue_ui_command(self, action: str, args: dict) -> int:
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "INSERT INTO ui_commands (action, args, status, created_at, updated_at) "
+                "VALUES (?, ?, 'pending', ?, ?)",
+                (action, json.dumps(args, ensure_ascii=False), time.time(), time.time()),
+            )
+            return int(cursor.lastrowid)
+
+    def claim_ui_command(self) -> dict | None:
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT id, action, args FROM ui_commands "
+                "WHERE status = 'pending' ORDER BY id LIMIT 1"
+            ).fetchone()
+            if not row:
+                return None
+            self._conn.execute(
+                "UPDATE ui_commands SET status = 'processing', updated_at = ? WHERE id = ?",
+                (time.time(), row["id"]),
+            )
+            try:
+                args = json.loads(row["args"] or "{}")
+            except ValueError:
+                args = {}
+            return {"id": row["id"], "action": row["action"], "args": args}
+
+    def finish_ui_command(self, command_id: int, ok: bool, result: dict | None = None) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE ui_commands SET status = ?, result = ?, updated_at = ? WHERE id = ?",
+                (
+                    "done" if ok else "error",
+                    json.dumps(result or {}, ensure_ascii=False),
+                    time.time(),
+                    command_id,
+                ),
+            )
+
+    def ui_command_status(self, command_id: int) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, action, status, result FROM ui_commands WHERE id = ?",
+                (command_id,),
+            ).fetchone()
+        if not row:
+            return None
+        try:
+            result = json.loads(row["result"] or "{}")
+        except ValueError:
+            result = {}
+        return {
+            "id": row["id"],
+            "action": row["action"],
+            "status": row["status"],
+            "result": result,
+        }
 
     def content_revision(self) -> int:
         with self._lock:
