@@ -25,7 +25,7 @@
 - **多资源目录**：点右上角设置按钮（或桌面版「文件 → 设置…」，快捷键 `Ctrl+,`）添加任意多个文件夹，各自递归扫描全部子目录；移除目录只影响索引，不会动磁盘文件。扫描目录使用多线程队列，添加大目录时接口立即返回，扫描在后台请求中并行完成；扫描期间页面显示骨架屏、顶部进度条、旋转加载图标和已发现文件数，长时间扫描也会持续显示已用时间。 每个目录可设置**扩展名白名单**（例如只显示 `mkv, mp4`），被过滤的文件不会进入索引。 每个目录还提供「相同内容只保留一份」开关，按文件内容去重，不删除磁盘文件。
 - **自动分类**：视频 / 图片 / 音频 / 文档 / 压缩包 / 代码 / 其他，顶部标签页一键筛选并显示数量。 设置 → 基础分类可以关闭不需要的分类，只保留需要的标签页。
 - **自定义分类树**：左侧可新建分组/分类，支持多层嵌套；分类可绑定扩展名（如 `srt, ass`）。新建分类会自动放入选中的自定义分组，没有分组时会提示先建一个；旧的根级分类启动时会自动收进「我的分类」。右键可继续分组或删除（删除分组会连同子分类）。
-- **标签**：分类下方是独立的标签区，可新建/删除标签；一个文件可以有多个标签（与分类互斥规则不同），标签以瀑布式 chip 排列；标签栏的胶囊开关默认开启（显示空标签），关闭后只显示当前分类下数量大于 0 的标签；多个标签之间取合集（并集），分类与标签同时筛选时取交集。详情面板会显示当前文件的标签，支持「编辑」按钮统一勾选，标签 chip 右键可重命名/删除；分类和标签都可以右键重命名，文件与分类/标签的关联都按数据库 ID 保存，改名不影响已有归档。
+- **标签分组**：标签可以归入可拖拽分组，直接把标签 chip 拖到分组标题即可移动；支持新建/重命名/删除分组，删除分组只会让标签回到「未分组」；一个文件可以有多个标签，标签以瀑布式 chip 排列；标签栏的胶囊开关默认开启（显示空标签），关闭后只显示当前分类下数量大于 0 的标签；多个标签之间取合集（并集），分类与标签同时筛选时取交集。详情面板会显示当前文件的标签，支持「编辑」按钮统一勾选，标签 chip 右键可重命名/删除；分类和标签都可以右键重命名，文件与分类/标签的关联都按数据库 ID 保存，改名不影响已有归档。
 - **快速查看与分页**：顶部标签页来自「快速查看」列表，右键分类可添加/移除；文件列表分页显示，每页 **50 / 100 / 200 / 500 / 全部** 可选。
 - **缩略图**：视频取 10% 处的画面，图片居中裁切为 16:9，统一由 ffmpeg 生成并缓存；SVG 直接交给浏览器渲染。
 - **搜索与排序**：按文件名、文件夹、类型搜索，中文支持全拼和首字母（如 `dianying` / `dy` 都能匹配「电影」），空格会被忽略；按名称（中文拼音）/ 修改时间 / 大小 / 时长排序。
@@ -138,7 +138,7 @@ Flask API ──HTTP──► Vue 页面（app.js）
 
 - `rememberView=false` 时不再恢复/保存 `mode/page/tagFilters/selectedId/scrollY`，排序、密度、每页数量等偏好仍保留。
 - `rememberPlayback` 会同步到桌面 `settings.ini` 的 `player/remember`；关闭时桌面端会删除所有 `player/pos/*`。
-- 桌面 `settings.ini` 还保存：`ui/theme`、`ui/scale`、`ui/followSystem`、`window/geometry`、`window/state`、`player/loop`、`player/subDelay`、`player/volume`、`player/speed`、`player/remember`、`player/pos/<file-id>`。
+- 桌面 `settings.ini` 还保存：`ui/theme`、`ui/scale`、`ui/followSystem`、`ui/expandedGroups`、`ui/sidebarSplitter`、`ui/dockWidths`、`window/geometry`、`window/state`、`player/loop`、`player/subDelay`、`player/volume`、`player/speed`、`player/remember`、`player/pos/<file-id>`。
 - 页面状态读写 API：`GET/PUT /api/ui-state`，Body 为 `{"state": {...}}`。
 
 ### 5. 数据库
@@ -152,7 +152,7 @@ SQLite 文件：`<data_dir>/anyfile.db`，WAL 模式，schema `user_version = 6`
 | `settings` | 键值设置，`ui` 存页面状态 |
 | `category_nodes` | 自定义分类/分组树 |
 | `category_files` | 文件到自定义分类的关联 |
-| `tags` / `file_tags` | 标签与文件-标签关联 |
+| `tag_groups` / `tags` / `file_tags` | 标签分组、标签与文件-标签关联 |
 | `file_aliases` | 文件显示别名 |
 | `file_notes` | 文件备注（`file_id PRIMARY KEY`） |
 | `quick_views` | 顶部快速查看列表 |

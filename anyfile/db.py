@@ -61,9 +61,15 @@ CREATE TABLE IF NOT EXISTS category_files (
     PRIMARY KEY (category_id, file_id)
 );
 CREATE INDEX IF NOT EXISTS idx_category_files_file ON category_files(file_id);
+CREATE TABLE IF NOT EXISTS tag_groups (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT UNIQUE NOT NULL,
+    created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS tags (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT UNIQUE NOT NULL,
+    group_id   INTEGER,
     created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS file_tags (
@@ -99,7 +105,7 @@ CREATE TABLE IF NOT EXISTS ui_commands (
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
-PRAGMA user_version = 10;
+PRAGMA user_version = 11;
 """
 
 
@@ -120,6 +126,7 @@ class Database:
             self._migrate_roots()
             self._migrate_files()
             self._conn.executescript(SCHEMA_FILES)
+            self._migrate_tags()
             self._drop_legacy_category_tables()
             self._migrate_category_nodes()
             self._adopt_orphan_categories()
@@ -138,6 +145,7 @@ class Database:
         tables = (
             "category_nodes",
             "category_files",
+            "tag_groups",
             "tags",
             "file_tags",
             "file_aliases",
@@ -329,6 +337,13 @@ class Database:
         columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(files)")}
         if columns and ("root" not in columns or "probed" not in columns):
             self._conn.execute("DROP TABLE files")
+
+    def _migrate_tags(self) -> None:
+        columns = {
+            row["name"] for row in self._conn.execute("PRAGMA table_info(tags)").fetchall()
+        }
+        if "group_id" not in columns:
+            self._conn.execute("ALTER TABLE tags ADD COLUMN group_id INTEGER")
 
     # ------------------------------------------------------------- 资源目录
 
@@ -621,18 +636,88 @@ class Database:
             )
         return True
 
-    def tags(self) -> list[dict]:
+    def tag_groups(self) -> list[dict]:
         with self._lock:
-            rows = self._conn.execute("SELECT id, name FROM tags ORDER BY id").fetchall()
+            rows = self._conn.execute(
+                "SELECT id, name FROM tag_groups ORDER BY id"
+            ).fetchall()
         return [dict(row) for row in rows]
 
-    def add_tag(self, name: str) -> int:
+    def tags(self) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT t.id, t.name, t.group_id, g.name AS group_name "
+                "FROM tags t LEFT JOIN tag_groups g ON g.id = t.group_id "
+                "ORDER BY CASE WHEN t.group_id IS NULL THEN 1 ELSE 0 END, t.group_id, t.id"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def add_tag(self, name: str, group_id: int | None = None) -> int:
         with self._lock, self._conn:
             self._conn.execute(
-                "INSERT OR IGNORE INTO tags (name, created_at) VALUES (?, ?)", (name, time.time())
+                "INSERT OR IGNORE INTO tags (name, group_id, created_at) VALUES (?, ?, ?)",
+                (name, group_id, time.time()),
             )
             row = self._conn.execute("SELECT id FROM tags WHERE name = ?", (name,)).fetchone()
+            if group_id is not None and row is not None:
+                self._conn.execute(
+                    "UPDATE tags SET group_id = ? WHERE id = ?", (group_id, row["id"])
+                )
         return int(row["id"])
+
+    def add_tag_group(self, name: str) -> int:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO tag_groups (name, created_at) VALUES (?, ?)",
+                (name, time.time()),
+            )
+            row = self._conn.execute(
+                "SELECT id FROM tag_groups WHERE name = ?", (name,)
+            ).fetchone()
+        return int(row["id"])
+
+    def rename_tag_group(self, group_id: int, name: str) -> bool:
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT id FROM tag_groups WHERE id = ?", (group_id,)
+            ).fetchone()
+            if not row:
+                return False
+            self._conn.execute(
+                "UPDATE tag_groups SET name = ? WHERE id = ?", (name, group_id)
+            )
+        return True
+
+    def delete_tag_group(self, group_id: int) -> bool:
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT id FROM tag_groups WHERE id = ?", (group_id,)
+            ).fetchone()
+            if not row:
+                return False
+            self._conn.execute(
+                "UPDATE tags SET group_id = NULL WHERE group_id = ?", (group_id,)
+            )
+            self._conn.execute("DELETE FROM tag_groups WHERE id = ?", (group_id,))
+        return True
+
+    def set_tag_group(self, tag_id: int, group_id: int | None) -> bool:
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT id FROM tags WHERE id = ?", (tag_id,)
+            ).fetchone()
+            if not row:
+                return False
+            if group_id is not None:
+                group = self._conn.execute(
+                    "SELECT id FROM tag_groups WHERE id = ?", (group_id,)
+                ).fetchone()
+                if not group:
+                    return False
+            self._conn.execute(
+                "UPDATE tags SET group_id = ? WHERE id = ?", (group_id, tag_id)
+            )
+        return True
 
     def rename_tag(self, tag_id: int, name: str) -> bool:
         with self._lock, self._conn:

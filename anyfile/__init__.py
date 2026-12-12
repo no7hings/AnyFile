@@ -348,9 +348,52 @@ def create_app(root: Path | None = None) -> Flask:
             tree=category_tree(library.db.category_nodes(), library.db.category_file_map()),
         )
 
+    def tag_payload() -> dict:
+        return {"tags": library.db.tags(), "groups": library.db.tag_groups()}
+
+    def parse_group_id(payload: dict):
+        if "group_id" not in payload:
+            return None, False
+        value = payload.get("group_id")
+        if value in (None, ""):
+            return None, True
+        try:
+            return int(value), True
+        except (TypeError, ValueError):
+            raise ValueError("分组 ID 无效")
+
     @app.get("/api/tags")
     def api_tags():
-        return jsonify(tags=library.db.tags())
+        return jsonify(**tag_payload())
+
+    @app.get("/api/tag-groups")
+    def api_tag_groups():
+        return jsonify(ok=True, groups=library.db.tag_groups())
+
+    @app.post("/api/tag-groups")
+    def api_add_tag_group():
+        payload = request.get_json(silent=True) or {}
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            return jsonify(ok=False, error="分组名称不能为空"), 400
+        group_id = library.db.add_tag_group(name)
+        return jsonify(ok=True, id=group_id, **tag_payload())
+
+    @app.put("/api/tag-groups/<int:group_id>")
+    def api_rename_tag_group(group_id: int):
+        payload = request.get_json(silent=True) or {}
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            return jsonify(ok=False, error="分组名称不能为空"), 400
+        if not library.db.rename_tag_group(group_id, name):
+            return jsonify(ok=False, error="标签分组不存在"), 404
+        return jsonify(ok=True, **tag_payload())
+
+    @app.delete("/api/tag-groups/<int:group_id>")
+    def api_delete_tag_group(group_id: int):
+        if not library.db.delete_tag_group(group_id):
+            return jsonify(ok=False, error="标签分组不存在"), 404
+        return jsonify(ok=True, **tag_payload())
 
     @app.post("/api/tags")
     def api_add_tag():
@@ -358,24 +401,43 @@ def create_app(root: Path | None = None) -> Flask:
         name = str(payload.get("name") or "").strip()
         if not name:
             return jsonify(ok=False, error="标签名称不能为空"), 400
-        library.db.add_tag(name)
-        return jsonify(ok=True, tags=library.db.tags())
+        try:
+            group_id, _ = parse_group_id(payload)
+        except ValueError as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+        if group_id is not None and not any(
+            group["id"] == group_id for group in library.db.tag_groups()
+        ):
+            return jsonify(ok=False, error="标签分组不存在"), 404
+        library.db.add_tag(name, group_id)
+        return jsonify(ok=True, **tag_payload())
 
     @app.put("/api/tags/<int:tag_id>")
-    def api_rename_tag(tag_id: int):
+    def api_update_tag(tag_id: int):
         payload = request.get_json(silent=True) or {}
+        changed = False
         name = str(payload.get("name") or "").strip()
-        if not name:
-            return jsonify(ok=False, error="标签名称不能为空"), 400
-        if not library.db.rename_tag(tag_id, name):
-            return jsonify(ok=False, error="标签不存在"), 404
-        return jsonify(ok=True, tags=library.db.tags())
+        if name:
+            if not library.db.rename_tag(tag_id, name):
+                return jsonify(ok=False, error="标签不存在"), 404
+            changed = True
+        try:
+            group_id, has_group = parse_group_id(payload)
+        except ValueError as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+        if has_group:
+            if not library.db.set_tag_group(tag_id, group_id):
+                return jsonify(ok=False, error="标签或分组不存在"), 404
+            changed = True
+        if not changed:
+            return jsonify(ok=False, error="没有需要更新的内容"), 400
+        return jsonify(ok=True, **tag_payload())
 
     @app.delete("/api/tags/<int:tag_id>")
     def api_delete_tag(tag_id: int):
         if not library.db.delete_tag(tag_id):
             return jsonify(ok=False, error="标签不存在"), 404
-        return jsonify(ok=True, tags=library.db.tags())
+        return jsonify(ok=True, **tag_payload())
 
     @app.post("/api/files/<file_id>/tags")
     def api_add_file_tag(file_id: str):

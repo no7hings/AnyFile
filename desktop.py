@@ -203,6 +203,10 @@ QToolButton#tagChip { background: #262626; border: 1px solid #3a3a3a; border-rad
 QToolButton#tagChip:hover { border-color: rgba(184,169,221,0.45); color: #ffffff; }
 QToolButton#tagChip:checked { background: rgba(184,169,221,0.14); border-color: rgba(184,169,221,0.4); color: #b8a9dd; }
 QToolButton#tagChip[empty="true"] { color: #6f6f75; border-color: #2e2e2e; }
+QToolButton#tagGroupHeader { border: none; background: transparent; color: #8f8f96; font-size: 11px; font-weight: 600; padding: 4px 5px 2px; text-align: left; }
+QToolButton#tagGroupHeader:hover { color: #ffffff; background: rgba(184,169,221,0.08); border-radius: 3px; }
+QToolButton#tagGroupHeader[dragActive="true"] { color: #b8a9dd; background: rgba(184,169,221,0.16); border: 1px dashed #b8a9dd; border-radius: 4px; }
+QWidget#tagGroupSection, QWidget#tagGroupBody { background: transparent; }
 QLabel#tagToggleLabel { color: #8f8f96; font-size: 11px; }
 QLabel#detailName { font-size: 14px; font-weight: 600; color: #f2f2f3; }
 QLabel#detailKind { color: #b8a9dd; font-size: 11px; }
@@ -1260,6 +1264,9 @@ QToolButton#tagChip { background: #ffffff; border-color: #d9d9e2; color: #4d4d56
 QToolButton#tagChip:hover { border-color: #b8a9dd; color: #26262c; }
 QToolButton#tagChip:checked { background: #eee8f8; border-color: #b8a9dd; color: #6f5a9e; }
 QToolButton#tagChip[empty="true"] { color: #9a9aa3; border-color: #e2e2e9; }
+QToolButton#tagGroupHeader { color: #77707f; }
+QToolButton#tagGroupHeader:hover { color: #26262c; background: rgba(109,90,156,0.08); }
+QToolButton#tagGroupHeader[dragActive="true"] { color: #6d5a9c; background: rgba(109,90,156,0.12); border: 1px dashed #b8a9dd; }
 QLabel#detailName { color: #26262c; }
 """
     return text
@@ -3915,6 +3922,128 @@ class RootCard(QFrame):
         self.settings.window.run_js("window.anyfile && window.anyfile.refresh()")
 
 
+class TagChip(QToolButton):
+    """可勾选筛选、可拖到标签分组的标签胶囊。"""
+
+    TAG_MIME = "application/x-anyfile-tag"
+
+    def __init__(self, tag: dict, parent=None):
+        super().__init__(parent)
+        self.tag = dict(tag)
+        self.setObjectName("tagChip")
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setText(f"# {tag.get('name', '')}  0")
+        self.setToolTip("点击筛选；拖动可移动到其他分组；右键管理标签")
+        self._press_pos = None
+        self._dragged = False
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.LeftButton:
+            self._press_pos = event.position().toPoint()
+            self._dragged = False
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if (
+            self._press_pos is None
+            or not (event.buttons() & Qt.LeftButton)
+            or (event.position().toPoint() - self._press_pos).manhattanLength()
+            < QApplication.startDragDistance()
+        ):
+            super().mouseMoveEvent(event)
+            return
+        self._dragged = True
+        mime = QMimeData()
+        mime.setData(self.TAG_MIME, str(self.tag.get("id")).encode("ascii"))
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+        pixmap = self.grab()
+        if not pixmap.isNull():
+            drag.setPixmap(pixmap)
+        self.setDown(False)
+        drag.exec(Qt.MoveAction)
+        self._press_pos = None
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self._dragged:
+            self._dragged = False
+            self.setDown(False)
+            return
+        super().mouseReleaseEvent(event)
+
+
+class TagGroupHeader(QToolButton):
+    """标签分组标题，也是标签拖放目标。"""
+
+    def __init__(self, group: dict | None, text: str, drop_handler, parent=None):
+        super().__init__(parent)
+        self.group = dict(group) if group else None
+        self.drop_handler = drop_handler
+        self.setObjectName("tagGroupHeader")
+        self.setText(text)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setAcceptDrops(True)
+        self.setToolTip("把标签拖到这里可以移动到该分组")
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+
+    def _set_drag_active(self, active: bool) -> None:
+        if bool(self.property("dragActive")) == active:
+            return
+        self.setProperty("dragActive", active)
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(TagChip.TAG_MIME):
+            self._set_drag_active(True)
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(TagChip.TAG_MIME):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event) -> None:  # noqa: N802
+        self._set_drag_active(False)
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        self._set_drag_active(False)
+        if not event.mimeData().hasFormat(TagChip.TAG_MIME):
+            event.ignore()
+            return
+        raw = bytes(event.mimeData().data(TagChip.TAG_MIME)).decode("ascii", "ignore")
+        try:
+            tag_id = int(raw)
+        except ValueError:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        self.drop_handler(tag_id, (self.group or {}).get("id"))
+
+
+class TagGroupSection(QWidget):
+    def __init__(self, group: dict | None, drop_handler, parent=None):
+        super().__init__(parent)
+        self.group = dict(group) if group else None
+        self.setObjectName("tagGroupSection")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 1, 0, 2)
+        layout.setSpacing(2)
+        name = (group or {}).get("name") or "未分组"
+        self.header = TagGroupHeader(group, name, drop_handler, self)
+        layout.addWidget(self.header)
+        self.body = QWidget(self)
+        self.body.setObjectName("tagGroupBody")
+        self.flow = FlowLayout(self.body, margin=2, spacing=6)
+        layout.addWidget(self.body)
+
+
 class CategoryTree(QTreeWidget):
     """支持把网页里拖出的文件投放到左侧自定义分类上。"""
 
@@ -4177,6 +4306,8 @@ class AnyFileWindow(QMainWindow):
         splitter.setObjectName("sidebarSplitter")
         splitter.setChildrenCollapsible(False)
         splitter.setHandleWidth(5)
+        self.sidebar_splitter = splitter
+        splitter.splitterMoved.connect(self._save_sidebar_splitter)
         splitter.addWidget(self.tree)
 
         self.tag_panel = QWidget()
@@ -4202,13 +4333,13 @@ class AnyFileWindow(QMainWindow):
         )
         self.show_empty_tags.toggled.connect(self._toggle_show_empty_tags)
         tag_header.addWidget(self.show_empty_tags)
-        add_tag = QToolButton(self.tag_panel)
-        add_tag.setObjectName("tagAdd")
-        add_tag.setText("＋")
-        add_tag.setToolTip("新建标签")
-        add_tag.setCursor(Qt.PointingHandCursor)
-        add_tag.clicked.connect(self.add_tag_dialog)
-        tag_header.addWidget(add_tag)
+        self.tag_add_button = QToolButton(self.tag_panel)
+        self.tag_add_button.setObjectName("tagAdd")
+        self.tag_add_button.setText("＋")
+        self.tag_add_button.setToolTip("新建标签或标签分组")
+        self.tag_add_button.setCursor(Qt.PointingHandCursor)
+        self.tag_add_button.clicked.connect(self._show_tag_add_menu)
+        tag_header.addWidget(self.tag_add_button)
         tag_layout.addLayout(tag_header)
 
         self.tag_scroll = QScrollArea()
@@ -4217,11 +4348,16 @@ class AnyFileWindow(QMainWindow):
         self.tag_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.tag_container = QWidget()
         self.tag_container.setObjectName("tagContainer")
-        self.tag_flow = FlowLayout(self.tag_container, margin=4, spacing=6)
+        self.tag_groups_layout = QVBoxLayout(self.tag_container)
+        self.tag_groups_layout.setContentsMargins(4, 2, 4, 2)
+        self.tag_groups_layout.setSpacing(2)
+        self.tag_groups_layout.addStretch(1)
         self.tag_scroll.setWidget(self.tag_container)
         tag_layout.addWidget(self.tag_scroll, 1)
 
         self.tag_chips: list[dict] = []
+        self.tag_sections: list[TagGroupSection] = []
+        self._active_tag_ids: set[int] = set()
         self._rebuild_tags()
 
         splitter.addWidget(self.tag_panel)
@@ -4460,42 +4596,157 @@ class AnyFileWindow(QMainWindow):
         except Exception:  # noqa: BLE001
             return []
 
+    def _fetch_tag_groups(self) -> list[dict]:
+        try:
+            with urllib.request.urlopen(f"{self.base_url}/api/tags", timeout=5) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            return data.get("groups") or []
+        except Exception:  # noqa: BLE001
+            return []
+
     def _clear_tag_chips(self) -> None:
-        while self.tag_flow.count():
-            item = self.tag_flow.takeAt(0)
+        while self.tag_groups_layout.count():
+            item = self.tag_groups_layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
                 widget.deleteLater()
 
     def _rebuild_tags(self) -> None:
-        if not hasattr(self, "tag_flow"):
+        if not hasattr(self, "tag_groups_layout"):
             return
         self._clear_tag_chips()
         self.tag_chips = []
-        for tag in self._fetch_tags():
-            button = QToolButton(self.tag_container)
-            button.setObjectName("tagChip")
-            button.setCheckable(True)
-            button.setCursor(Qt.PointingHandCursor)
-            button.setText(f"# {tag.get('name', '')}  0")
-            button.setToolTip("点击筛选，再次点击取消；右键删除标签")
-            button.clicked.connect(
-                lambda checked, tid=tag["id"]: self._activate_tag(tid, checked)
-            )
-            button.setContextMenuPolicy(Qt.CustomContextMenu)
-            button.customContextMenuRequested.connect(
-                lambda pos, item=tag, widget=button: self._tag_chip_menu(item, widget, pos)
-            )
-            self.tag_flow.addWidget(button)
-            self.tag_chips.append(
-                {
-                    "id": tag["id"],
-                    "name": tag.get("name", ""),
-                    "button": button,
-                    "count": 0,
-                }
-            )
+        self.tag_sections = []
+        groups = self._fetch_tag_groups()
+        tags = self._fetch_tags()
+        by_group: dict[int | None, list[dict]] = {}
+        for tag in tags:
+            group_id = tag.get("group_id")
+            by_group.setdefault(int(group_id) if group_id is not None else None, []).append(tag)
+
+        def add_section(group: dict | None) -> None:
+            section = TagGroupSection(group, self._move_tag_to_group, self.tag_container)
+            if group is not None:
+                section.header.customContextMenuRequested.connect(
+                    lambda pos, g=group, header=section.header: self._tag_group_menu(g, header, pos)
+                )
+            tags_here = by_group.get((group or {}).get("id"), [])
+            for tag in tags_here:
+                button = TagChip(tag, section.body)
+                button.setChecked(int(tag["id"]) in self._active_tag_ids)
+                button.clicked.connect(
+                    lambda checked, tid=tag["id"]: self._activate_tag(tid, checked)
+                )
+                button.customContextMenuRequested.connect(
+                    lambda pos, item=dict(tag), widget=button: self._tag_chip_menu(item, widget, pos)
+                )
+                section.flow.addWidget(button)
+                self.tag_chips.append(
+                    {
+                        "id": tag["id"],
+                        "name": tag.get("name", ""),
+                        "button": button,
+                        "count": 0,
+                    }
+                )
+            self.tag_groups_layout.addWidget(section)
+            self.tag_sections.append(section)
+
+        for group in groups:
+            add_section(group)
+        add_section(None)
+        self.tag_groups_layout.addStretch(1)
         self._update_tag_visibility()
+
+    def _show_tag_add_menu(self) -> None:
+        menu = QMenu(self)
+        menu.addAction("新建标签", self.add_tag_dialog)
+        menu.addAction("新建标签分组", self.add_tag_group_dialog)
+        menu.exec(self.tag_add_button.mapToGlobal(self.tag_add_button.rect().bottomLeft()))
+
+    def add_tag_group_dialog(self) -> None:
+        name, ok = QInputDialog.getText(self, "新建标签分组", "分组名称：")
+        if not ok or not name.strip():
+            return
+        try:
+            request = urllib.request.Request(
+                f"{self.base_url}/api/tag-groups",
+                data=json.dumps({"name": name.strip()}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            urllib.request.urlopen(request, timeout=6).read()
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "新建分组失败", str(exc))
+            return
+        self._rebuild_tags()
+        self.run_js("window.anyfile && window.anyfile.reloadTags()")
+
+    def _tag_group_menu(self, group: dict, button: TagGroupHeader, position) -> None:
+        menu = QMenu(self)
+        menu.addAction("重命名分组", lambda: self.rename_tag_group(group))
+        menu.addAction("删除分组", lambda: self.delete_tag_group(group))
+        menu.exec(button.mapToGlobal(position))
+
+    def rename_tag_group(self, group: dict) -> None:
+        name, ok = QInputDialog.getText(
+            self, "重命名标签分组", "分组名称：", text=group.get("name", "")
+        )
+        if not ok or not name.strip():
+            return
+        try:
+            request = urllib.request.Request(
+                f"{self.base_url}/api/tag-groups/{group['id']}",
+                data=json.dumps({"name": name.strip()}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="PUT",
+            )
+            urllib.request.urlopen(request, timeout=6).read()
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "重命名失败", str(exc))
+            return
+        self._rebuild_tags()
+        self.run_js("window.anyfile && window.anyfile.reloadTags()")
+
+    def delete_tag_group(self, group: dict) -> None:
+        answer = QMessageBox.question(
+            self,
+            "删除标签分组",
+            f"确定删除分组「{group.get('name', '')}」吗？里面的标签会变成未分组，不会被删除。",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            request = urllib.request.Request(
+                f"{self.base_url}/api/tag-groups/{group['id']}", method="DELETE"
+            )
+            urllib.request.urlopen(request, timeout=6).read()
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "删除失败", str(exc))
+            return
+        self._rebuild_tags()
+        self.run_js("window.anyfile && window.anyfile.reloadTags()")
+
+    def _move_tag_to_group(self, tag_id: int, group_id: int | None) -> None:
+        try:
+            request = urllib.request.Request(
+                f"{self.base_url}/api/tags/{tag_id}",
+                data=json.dumps({"group_id": group_id}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="PUT",
+            )
+            urllib.request.urlopen(request, timeout=6).read()
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "移动标签失败", str(exc))
+            return
+        # 拖放源/目标控件可能正在处理 drag/drop，延迟到事件返回后再重建
+        QTimer.singleShot(0, self._after_tag_move)
+
+    def _after_tag_move(self) -> None:
+        self._rebuild_tags()
+        self.run_js("window.anyfile && window.anyfile.reloadTags()")
 
     def _toggle_show_empty_tags(self, checked: bool) -> None:
         self._settings().setValue("ui/showEmptyTags", bool(checked))
@@ -4514,8 +4765,10 @@ class AnyFileWindow(QMainWindow):
                 button.setProperty("tagHidden", hidden)
                 button.setVisible(not hidden)
                 changed = True
-        if changed and hasattr(self, "tag_flow"):
-            self.tag_flow.invalidate()
+        if changed and hasattr(self, "tag_sections"):
+            for section in self.tag_sections:
+                section.flow.invalidate()
+                section.body.updateGeometry()
             self.tag_container.updateGeometry()
 
     def _clear_tag_checks(self) -> None:
@@ -4526,6 +4779,10 @@ class AnyFileWindow(QMainWindow):
             button.blockSignals(False)
 
     def _activate_tag(self, tag_id: int, checked: bool) -> None:
+        if checked:
+            self._active_tag_ids.add(int(tag_id))
+        else:
+            self._active_tag_ids.discard(int(tag_id))
         self.run_js(
             f"window.anyfile && window.anyfile.toggleTag({tag_id}, {'true' if checked else 'false'})"
         )
@@ -4533,6 +4790,16 @@ class AnyFileWindow(QMainWindow):
     def _tag_chip_menu(self, tag: dict, button: QToolButton, position) -> None:
         menu = QMenu(self)
         menu.addAction("重命名标签", lambda: self.rename_tag(tag))
+        move_menu = menu.addMenu("移动到分组")
+        move_menu.addAction(
+            "未分组",
+            lambda: self._move_tag_to_group(int(tag["id"]), None),
+        )
+        for group in self._fetch_tag_groups():
+            move_menu.addAction(
+                group.get("name", ""),
+                lambda gid=group["id"]: self._move_tag_to_group(int(tag["id"]), int(gid)),
+            )
         menu.addAction("删除标签", lambda: self.delete_tag(tag))
         menu.exec(button.mapToGlobal(position))
 
@@ -5146,6 +5413,7 @@ class AnyFileWindow(QMainWindow):
                 self.tree.blockSignals(False)
 
         active_tags = {int(tag_id) for tag_id in (state.get("tagFilters") or [])}
+        self._active_tag_ids = set(active_tags)
         for chip in self.tag_chips:
             button = chip["button"]
             button.blockSignals(True)
@@ -5512,6 +5780,26 @@ class AnyFileWindow(QMainWindow):
     def _settings(self) -> QSettings:
         return QSettings(str(self.data_root / "settings.ini"), QSettings.IniFormat)
 
+    def _save_sidebar_splitter(self, *_args) -> None:
+        if not hasattr(self, "sidebar_splitter"):
+            return
+        try:
+            self._settings().setValue(
+                "ui/sidebarSplitter", self.sidebar_splitter.saveState()
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _save_dock_widths(self) -> None:
+        try:
+            widths = [
+                self.sidebar_dock.width(),
+                self.detail_dock.width(),
+            ]
+            self._settings().setValue("ui/dockWidths", json.dumps(widths))
+        except Exception:  # noqa: BLE001
+            pass
+
     def _restore_layout(self) -> None:
         settings = self._settings()
         geometry = settings.value("window/geometry")
@@ -5520,6 +5808,28 @@ class AnyFileWindow(QMainWindow):
         state = settings.value("window/state")
         if state:
             self.restoreState(state)
+        splitter_state = settings.value("ui/sidebarSplitter")
+        if splitter_state and hasattr(self, "sidebar_splitter"):
+            try:
+                self.sidebar_splitter.restoreState(splitter_state)
+            except Exception:  # noqa: BLE001
+                pass
+        widths = settings.value("ui/dockWidths")
+        if widths:
+            try:
+                values = json.loads(str(widths))
+                if (
+                    isinstance(values, list)
+                    and len(values) == 2
+                    and all(int(value) > 0 for value in values)
+                ):
+                    self.resizeDocks(
+                        [self.sidebar_dock, self.detail_dock],
+                        [int(values[0]), int(values[1])],
+                        Qt.Horizontal,
+                    )
+            except Exception:  # noqa: BLE001
+                pass
 
     def reset_layout(self) -> None:
         self.sidebar_dock.setVisible(True)
@@ -5527,11 +5837,17 @@ class AnyFileWindow(QMainWindow):
         self.addDockWidget(Qt.LeftDockWidgetArea, self.sidebar_dock)
         self.addDockWidget(Qt.RightDockWidgetArea, self.detail_dock)
         self.resizeDocks([self.sidebar_dock, self.detail_dock], [215, 310], Qt.Horizontal)
+        if hasattr(self, "sidebar_splitter"):
+            self.sidebar_splitter.setSizes([430, 170])
+        self._save_sidebar_splitter()
+        self._save_dock_widths()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 命名
         settings = self._settings()
         settings.setValue("window/geometry", self.saveGeometry())
         settings.setValue("window/state", self.saveState())
+        self._save_sidebar_splitter()
+        self._save_dock_widths()
         self._timer.stop()
         self.window().hide()
         QApplication.processEvents()
