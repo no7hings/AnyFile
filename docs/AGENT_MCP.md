@@ -8,13 +8,13 @@
 
 ## 启动
 
-在项目根目录运行：
+MCP 客户端启动时直接拉起 `AnyFile.bat --mcp`，不需要单独运行 bat，也不需要先打开桌面窗口：
 
 ```bat
-start-mcp.bat
+AnyFile.bat --mcp
 ```
 
-或：
+`AnyFile.bat` 不带参数时打开桌面窗口；带 `--mcp` 时只运行 stdio MCP 服务。等价命令：
 
 ```bat
 python\python.exe -m anyfile.mcp_server
@@ -30,8 +30,8 @@ python\python.exe -m anyfile.mcp_server
 {
   "mcpServers": {
     "anyfile": {
-      "command": "D:\\WORKSPACE\\AgentProject\\AnyFile\\python\\python.exe",
-      "args": ["-m", "anyfile.mcp_server"],
+      "command": "D:\\WORKSPACE\\AgentProject\\AnyFile\\AnyFile.bat",
+      "args": ["--mcp"],
       "cwd": "D:\\WORKSPACE\\AgentProject\\AnyFile",
       "env": {
         "ANYFILE_DATA": "C:\\Users\\<你的用户名>\\.any-file"
@@ -41,7 +41,7 @@ python\python.exe -m anyfile.mcp_server
 }
 ```
 
-也可以把 `command` 指向 `D:\\WORKSPACE\\AgentProject\\AnyFile\\start-mcp.bat`，`args` 留空。
+不需要单独部署或手动运行 MCP：客户端每次打开工具/会话时按上面的命令拉起 `AnyFile.bat --mcp`，进程随客户端退出。也可以把 `command` 直接指向 `python\python.exe`，`args` 为 `["-m", "anyfile.mcp_server"]`。
 
 `ANYFILE_DATA` 不是必须的；如果桌面版启动时提示“用户数据目录不可写”并回退到了项目 `data`，这里要填实际的数据目录，否则 MCP 会读不到同一份分类/标签数据。可以在 AnyFile 控制台或 `/api/health` 查看实际目录。
 
