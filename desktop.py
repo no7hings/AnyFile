@@ -46,12 +46,14 @@ try:
         QCursor,
         QFont,
         QIcon,
+        QKeySequence,
         QLinearGradient,
         QPainter,
         QPalette,
         QPen,
         QPixmap,
         QPolygonF,
+        QShortcut,
     )
     from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
     from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
@@ -1732,10 +1734,14 @@ class PlayerWindow(QDialog):
         self.fullscreen_button = QToolButton()
         self.fullscreen_button.setObjectName("playerTool")
         self.fullscreen_button.setIcon(self._fullscreen_icon())
-        self.fullscreen_button.setToolTip("退出全屏 (F)" if self._fullscreen else "全屏 (F)")
+        self.fullscreen_button.setToolTip("退出全屏" if self._fullscreen else "全屏")
         self.fullscreen_button.setIconSize(QSize(16, 16))
-        self.fullscreen_button.setToolTip("全屏 (F)")
+        self.fullscreen_button.setToolTip("全屏")
         self.fullscreen_button.clicked.connect(self.toggle_fullscreen)
+        self.play_shortcut = QShortcut(QKeySequence(Qt.Key_Space), self)
+        self.play_shortcut.activated.connect(self.toggle)
+        self.maximize_shortcut = QShortcut(QKeySequence(Qt.Key_F), self)
+        self.maximize_shortcut.activated.connect(self.toggle_maximized)
 
 
         self.queue = [dict(entry) for entry in (item.get("queue") or [item])]
@@ -2046,7 +2052,7 @@ class PlayerWindow(QDialog):
             self.open_with_system,
         )
         shortcut_hint = self.settings_menu.addAction(
-            "空格 播放/暂停 · ←/→ 单帧 · Ctrl+←/→ 5 秒 · 滚轮缩放画面 · 中键拖动画布 · Ctrl+0 复位 · F 全屏 · Esc 退出"
+            "空格 播放/暂停 · ←/→ 单帧 · Ctrl+←/→ 5 秒 · 滚轮缩放画面 · 中键拖动画布 · Ctrl+0 复位 · F 最大化 · Esc 退出"
         )
         shortcut_hint.setEnabled(False)
         self.more_button.setMenu(self.settings_menu)
@@ -2159,7 +2165,7 @@ class PlayerWindow(QDialog):
     def _refresh_icons(self) -> None:
         self.more_button.setIcon(self._dots_icon())
         self.fullscreen_button.setIcon(self._fullscreen_icon())
-        self.fullscreen_button.setToolTip("退出全屏 (F)" if self._fullscreen else "全屏 (F)")
+        self.fullscreen_button.setToolTip("退出全屏" if self._fullscreen else "全屏")
         self.prev_button.setIcon(self._icon(QStyle.SP_MediaSkipBackward))
         self.next_button.setIcon(self._icon(QStyle.SP_MediaSkipForward))
         self.back_button.setIcon(self._icon(QStyle.SP_MediaSeekBackward))
@@ -2923,6 +2929,16 @@ class PlayerWindow(QDialog):
 
     # -------------------------------------------------------------- 全屏/窗口
 
+    def toggle_maximized(self) -> None:
+        """F/双击让播放器窗口最大化；真正的全屏只由工具栏按钮进入。"""
+        if self._fullscreen:
+            self.set_fullscreen(False)
+            return
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
     def toggle_fullscreen(self) -> None:
         self.set_fullscreen(not self._fullscreen)
 
@@ -3022,7 +3038,7 @@ class PlayerWindow(QDialog):
             self.video_input,
             self._cover_widget,
         ):
-            self.toggle_fullscreen()
+            self.toggle_maximized()
             return True
         return super().eventFilter(obj, event)
 
@@ -3052,10 +3068,6 @@ class PlayerWindow(QDialog):
                 self.set_fullscreen(False)
             else:
                 self.close()
-        elif key in (Qt.Key_F, Qt.Key_F11):
-            self.toggle_fullscreen()
-        elif key == Qt.Key_Space:
-            self.toggle()
         elif key == Qt.Key_Left:
             if event.modifiers() & Qt.ControlModifier:
                 self._seek_relative(-5)
