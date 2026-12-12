@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import platform
 import sys
 import threading
 import time
@@ -96,6 +97,7 @@ try:
 except ImportError:  # pragma: no cover
     MULTIMEDIA_AVAILABLE = False
 
+from anyfile import __version__
 from anyfile.config import data_dir
 from anyfile.desktop_player import (
     CirclePlayButton,
@@ -283,7 +285,9 @@ class AnyFileWindow(QMainWindow):
         else:
             self._remember_playback = bool(remember_value)
 
-        self.setWindowTitle("AnyFile")
+        self.setWindowTitle(
+            f"{APP_NAME}-{__version__}-Py-{platform.python_version()}-{self.base_url}"
+        )
         self.setWindowIcon(build_icon())
         self.resize(1420, 900)
         self.setMinimumSize(980, 620)
@@ -514,7 +518,6 @@ class AnyFileWindow(QMainWindow):
         self.space_button.setMaximumWidth(16777215)
         self.space_button.setText(f"{name}  ▾")
         self.space_button.setToolTip(f"当前空间：{name}；点击切换")
-        self.setWindowTitle(name)
         self.space_button.setFixedWidth(max(96, self.space_button.sizeHint().width() + 4))
         self.space_button.updateGeometry()
         self.menu_strip.updateGeometry()

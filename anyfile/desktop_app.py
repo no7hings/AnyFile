@@ -283,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--allow-multiple",
         action="store_true",
-        help="允许启动多个主窗口（默认关闭；仅用于测试）",
+        help="仅测试环境生效：允许启动多个主窗口",
     )
     parser.add_argument("--screenshot", type=Path, default=None, help=argparse.SUPPRESS)
     parser.add_argument(
@@ -311,7 +311,10 @@ def main(argv: list[str] | None = None) -> int:
     qt_app.setStyle("Fusion")
 
     instance = None
-    if not args.screenshot and not args.allow_multiple:
+    allow_multiple = bool(
+        args.allow_multiple and os.environ.get("ANYFILE_TESTING") == "1"
+    )
+    if not args.screenshot and not allow_multiple:
         instance = DesktopInstance()
         if not instance.primary:
             # 已经有主窗口：通知它到前台，然后立即退出，避免第二个进程碰数据库。
