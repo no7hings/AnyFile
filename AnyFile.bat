@@ -17,7 +17,7 @@ if not exist "python\python.exe" (
 rem MCP 客户端可直接用 AnyFile.bat --mcp 拉起 stdio 服务，不需要单独的 bat。
 if /I "%~1"=="--mcp" (
     "python\python.exe" -m anyfile.mcp_server
-    exit /b %errorlevel%
+    exit /b
 )
 
 rem 当前机器的 QtWebEngine GPU 初始化会失败，默认走软件渲染。
