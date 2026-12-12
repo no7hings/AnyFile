@@ -1899,8 +1899,17 @@ code.inline {
 ::-webkit-scrollbar-thumb {
   min-height: 24px;
   background: #3f3f3f;
+  background-clip: padding-box;
   border-radius: 3px;
-  border: 0;
+  border-left: 1px solid transparent;
+  border-right: 1px solid transparent;
+}
+
+::-webkit-scrollbar-thumb:horizontal {
+  border-left: 0;
+  border-right: 0;
+  border-top: 1px solid transparent;
+  border-bottom: 1px solid transparent;
 }
 
 ::-webkit-scrollbar-thumb:hover {
