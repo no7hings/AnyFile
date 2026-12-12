@@ -34,7 +34,7 @@ if sys.stderr is None:
     sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 try:
-    from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, QUrl
+    from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSettings, QSize, QSizeF, Qt, QTimer, QUrl
     from PySide6.QtGui import (
         QAction,
         QDesktopServices,
@@ -66,6 +66,8 @@ try:
         QDockWidget,
         QFileDialog,
         QFrame,
+        QGraphicsScene,
+        QGraphicsView,
         QGridLayout,
         QHBoxLayout,
         QLineEdit,
@@ -99,7 +101,7 @@ except ImportError:  # pragma: no cover - 仅在依赖缺失时触发
 
 try:
     from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
-    from PySide6.QtMultimediaWidgets import QVideoWidget
+    from PySide6.QtMultimediaWidgets import QGraphicsVideoItem, QVideoWidget
 
     MULTIMEDIA_AVAILABLE = True
 except ImportError:  # pragma: no cover - 仅在缺少 QtMultimedia 时触发
@@ -1690,22 +1692,27 @@ class PlayerWindow(QDialog):
         self.video_stage.setObjectName("playerVideoStage")
         self.video_stage.setStyleSheet("background: #000000;")
         self.video_stage.setMouseTracking(True)
-        self.video_surface = QWidget(self.video_stage)
-        self.video_surface.setObjectName("playerVideoSurface")
-        self.video_surface.setStyleSheet("background: #000000;")
-        self.video_surface.setMouseTracking(True)
-        self.video = QVideoWidget(self.video_surface)
-        self.video.setStyleSheet("background-color: #000000;")
-        stage_palette = self.video.palette()
-        stage_palette.setColor(QPalette.Window, QColor("#000000"))
-        stage_palette.setColor(QPalette.Base, QColor("#000000"))
-        self.video.setPalette(stage_palette)
-        self.video.setAutoFillBackground(True)
+        # 用 QGraphicsVideoItem 做缩放，避免直接 resize 原生 QVideoWidget 造成黑闪；
+        # 画面始终被裁切在 video_stage 内，不会盖住下方工具条。
+        self.video_scene = QGraphicsScene(self)
+        self.video = QGraphicsView(self.video_scene, self.video_stage)
+        self.video.setObjectName("playerVideoSurface")
+        self.video.setStyleSheet("background: #000000; border: none;")
+        self.video.setFrameShape(QFrame.NoFrame)
+        self.video.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.video.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.video.setAlignment(Qt.AlignCenter)
         self.video.setMouseTracking(True)
+        self.video.setFocusPolicy(Qt.NoFocus)
+        self.video_scene.setBackgroundBrush(QColor("#000000"))
+        self.video_item = QGraphicsVideoItem()
+        self.video_item.setAspectRatioMode(Qt.KeepAspectRatio)
+        self.video_scene.addItem(self.video_item)
+        self.video_surface = self.video
         self.video.installEventFilter(self)
-        self.video_surface.installEventFilter(self)
+        self.video.viewport().installEventFilter(self)
         self.video_stage.installEventFilter(self)
-        self.player.setVideoOutput(self.video)
+        self.player.setVideoOutput(self.video_item)
         video_sink = self.player.videoSink()
         if video_sink is not None:
             video_sink.videoFrameChanged.connect(self._on_video_frame)
@@ -1753,7 +1760,7 @@ class PlayerWindow(QDialog):
         self.loading_overlay = PlayerLoadingOverlay(self.body)
         self.loading_overlay.hide()
 
-        self.subtitle_overlay = QLabel(self.video)
+        self.subtitle_overlay = QLabel(self.video_stage)
         self.subtitle_overlay.setObjectName("playerSubtitle")
         self.subtitle_overlay.setAlignment(Qt.AlignHCenter | Qt.AlignBottom)
         self.subtitle_overlay.setWordWrap(True)
@@ -1923,7 +1930,7 @@ class PlayerWindow(QDialog):
         ):
             action = self.aspect_menu.addAction(label)
             action.triggered.connect(
-                lambda checked, value=mode: self.video.setAspectRatioMode(value)
+                lambda checked, value=mode: self.video_item.setAspectRatioMode(value)
             )
         self.aspect_button.setMenu(self.aspect_menu)
 
@@ -2752,32 +2759,30 @@ class PlayerWindow(QDialog):
     def _position_subtitle_overlay(self) -> None:
         if not hasattr(self, "subtitle_overlay") or self.video_stage.isHidden():
             return
-        width = max(100, self.video.width() - 32)
-        height = min(96, max(48, self.video.height() // 6))
+        width = max(100, self.video_stage.width() - 32)
+        height = min(96, max(48, self.video_stage.height() // 6))
         self.subtitle_overlay.setGeometry(
             16,
-            max(0, self.video.height() - height - 20),
+            max(0, self.video_stage.height() - height - 20),
             width,
             height,
         )
 
     def _layout_video_surface(self) -> None:
-        if not hasattr(self, "video_surface"):
+        if not hasattr(self, "video_item"):
             return
         stage_w = max(1, self.video_stage.width())
         stage_h = max(1, self.video_stage.height())
-        zoom = max(0.25, self._video_zoom)
-        surface_w = max(1, int(round(stage_w * zoom)))
-        surface_h = max(1, int(round(stage_h * zoom)))
-        x = int(round((stage_w - surface_w) / 2 + self._video_pan.x()))
-        y = int(round((stage_h - surface_h) / 2 + self._video_pan.y()))
-        if (
-            self.video_surface.width() != surface_w
-            or self.video_surface.height() != surface_h
-        ):
-            self.video_surface.resize(surface_w, surface_h)
-            self.video.resize(surface_w, surface_h)
-        self.video_surface.move(x, y)
+        zoom = min(5.0, max(0.25, self._video_zoom))
+        self.video.setGeometry(0, 0, stage_w, stage_h)
+        self.video.setSceneRect(0, 0, stage_w, stage_h)
+        self.video_item.setSize(QSizeF(stage_w, stage_h))
+        self.video.resetTransform()
+        self.video.scale(zoom, zoom)
+        self.video.centerOn(
+            stage_w / 2 + self._video_pan.x(),
+            stage_h / 2 + self._video_pan.y(),
+        )
         if hasattr(self, "video_input"):
             self.video_input.setGeometry(0, 0, stage_w, stage_h)
 
@@ -2807,17 +2812,13 @@ class PlayerWindow(QDialog):
         if abs(new_zoom - old_zoom) < 0.001:
             return True
         position = self._video_event_position(obj, event)
-        stage_w = max(1, self.video_stage.width())
-        stage_h = max(1, self.video_stage.height())
-        dx = position.x() - stage_w / 2 - self._video_pan.x()
-        dy = position.y() - stage_h / 2 - self._video_pan.y()
-        ratio = new_zoom / old_zoom
+        scene_pos = self.video.mapToScene(position)
         self._video_zoom = new_zoom
-        self._video_pan = QPointF(
-            self._video_pan.x() + dx * (1 - ratio),
-            self._video_pan.y() + dy * (1 - ratio),
-        )
-        self._video_zoom_timer.start()
+        # 先按新的缩放重绘，再补偿中心点，保证鼠标位置下的画面不跳。
+        self._layout_video_surface()
+        new_scene_pos = self.video.mapToScene(position)
+        self._video_pan += scene_pos - new_scene_pos
+        self._layout_video_surface()
         event.accept()
         return True
 
@@ -2836,9 +2837,10 @@ class PlayerWindow(QDialog):
         if not self._video_panning:
             return False
         delta = event.globalPosition().toPoint() - self._video_pan_start
+        zoom = max(0.25, self._video_zoom)
         self._video_pan = QPointF(
-            self._video_pan_origin.x() + delta.x(),
-            self._video_pan_origin.y() + delta.y(),
+            self._video_pan_origin.x() - delta.x() / zoom,
+            self._video_pan_origin.y() - delta.y() / zoom,
         )
         self._layout_video_surface()
         event.accept()
