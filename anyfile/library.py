@@ -337,6 +337,7 @@ class Library:
                     "extensions": extensions,
                     "base": base,
                     "builtin": builtin,
+                    "hidden": bool(entry.get("hidden")),
                 }
             )
             seen.add(key)
@@ -359,6 +360,7 @@ class Library:
                 "extensions": sorted(category["extensions"]),
                 "base": category["base"],
                 "builtin": category["builtin"],
+                "hidden": bool(category.get("hidden")),
             }
             for category in self._basic_categories
         ]
@@ -371,6 +373,7 @@ class Library:
             "basic_categories",
             json.dumps(self._basic_categories, ensure_ascii=False),
         )
+        self.db.bump_revision()
         return self.basic_categories_payload()
 
     def default_apps(self) -> dict[str, str]:

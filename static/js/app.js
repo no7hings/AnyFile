@@ -147,7 +147,10 @@ createApp({
         count: this.counts[mode] || 0,
       }));
       // 从左侧分类树/标签进入、但不在快速查看里的分类，也临时显示为激活项
-      if (this.mode !== "all" && !tabs.some((tab) => tab.mode === this.mode)) {
+      const hiddenBasic = this.basicCategories.some(
+        (category) => category.key === this.mode && category.hidden
+      );
+      if (this.mode !== "all" && !hiddenBasic && !tabs.some((tab) => tab.mode === this.mode)) {
         const label = this.modeLabel(this.mode);
         if (label) {
           tabs.push({
@@ -514,8 +517,9 @@ createApp({
       try {
         const response = await fetch("/api/quick-views", { headers: { Accept: "application/json" } });
         const data = await response.json();
+        const visibleBasic = this.basicCategories.filter((category) => !category.hidden);
         const valid = new Set([
-          ...this.basicCategories.map((category) => category.key),
+          ...visibleBasic.map((category) => category.key),
           ...this.customCategories.map((category) => category.key),
           ...this.tags.map((tag) => `tag:${tag.id}`),
         ]);
@@ -523,7 +527,7 @@ createApp({
         this.quickViews = views.filter((mode) => valid.has(mode));
         const modeExists =
           this.mode === "all" ||
-          this.basicCategories.some((category) => category.key === this.mode) ||
+          visibleBasic.some((category) => category.key === this.mode) ||
           this.customCategories.some(
             (category) =>
               category.key === this.mode ||
@@ -763,7 +767,12 @@ createApp({
       this.contentRevision = revision;
       this._syncingRemote = true;
       try {
-        await Promise.all([this.loadCategories(), this.loadTags(), this.loadQuickViews()]);
+        await Promise.all([
+          this.loadCategories(),
+          this.loadTags(),
+          this.loadBasicLabels(),
+        ]);
+        await this.loadQuickViews();
         await this.load(false, true);
         this.contentRevision = await this.fetchContentRevision();
       } finally {

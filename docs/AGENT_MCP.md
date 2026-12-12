@@ -75,6 +75,15 @@ DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `s
 5. 再实际执行；
 6. AnyFile 页面约 1.2 秒内自动刷新分类树、标签和文件列表，无需手动刷新。
 
+### 只把视频加入索引
+
+```text
+update_root {"id": 3, "filter": {"include_ext": ["mkv","mp4","avi","rmvb","ts","m2ts","webm","mov","wmv"]}}
+scan_library {}
+```
+
+传 `{"filter": {}}` 恢复全部文件；原始文件不会移动或删除。
+
 ### 分类电影示例
 
 1. `create_category`：`{"name":"电影","is_group":true}`，拿到分组 id；

@@ -3137,14 +3137,15 @@ class SettingsDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        hint = QLabel("勾选表示启用扫描；取消勾选可临时隐藏目录（保留索引和配置，不会删除文件）。移除才会删除索引条目。")
+        hint = QLabel("右侧开关控制是否显示/扫描该目录（保留索引和配置，不会删除文件）。移除才会删除索引条目。")
         hint.setObjectName("dockHint")
         hint.setWordWrap(True)
         layout.addWidget(hint)
 
         self.roots_list = QListWidget()
-        self.roots_list.itemChanged.connect(self.toggle_root_visibility)
+        self.roots_list.setObjectName("rootsList")
         self._loading_roots = False
+        self._root_switches: dict[int, CapsuleSwitch] = {}
         layout.addWidget(self.roots_list, 1)
 
         row = QHBoxLayout()
@@ -3173,34 +3174,57 @@ class SettingsDialog(QDialog):
                     data = json.loads(response.read().decode("utf-8"))
             except Exception:  # noqa: BLE001
                 return
+            self._root_switches = {}
             for root in data.get("roots") or []:
-                label = root.get("path", "")
-                if not root.get("exists"):
-                    label += "（不可用）"
-                if root.get("hidden"):
-                    label += "（已隐藏）"
-                extensions = (root.get("filter") or {}).get("include_ext") or []
-                if extensions:
-                    preview = ", ".join(extensions[:5])
-                    if len(extensions) > 5:
-                        preview += f" 等 {len(extensions)} 项"
-                    label += f"（仅 {preview}）"
-                item = QListWidgetItem(label)
+                label = self._root_label(root)
+                item = QListWidgetItem()
                 item.setData(Qt.UserRole, root)
-                item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-                item.setCheckState(Qt.Unchecked if root.get("hidden") else Qt.Checked)
                 item.setToolTip(root.get("path", ""))
+                item.setSizeHint(QSize(0, 40))
                 self.roots_list.addItem(item)
+                row = QWidget()
+                row.setObjectName("rootRow")
+                row_layout = QHBoxLayout(row)
+                row_layout.setContentsMargins(4, 2, 8, 2)
+                row_layout.setSpacing(8)
+                text = QLabel(label)
+                text.setObjectName("rootLabel")
+                text.setWordWrap(False)
+                row_layout.addWidget(text, 1)
+                switch = CapsuleSwitch()
+                switch.setToolTip("显示/隐藏该目录")
+                switch.blockSignals(True)
+                switch.setChecked(not root.get("hidden"))
+                switch.blockSignals(False)
+                switch.toggled.connect(
+                    lambda checked, r=dict(root), it=item: self._set_root_visible(r, it, checked)
+                )
+                row_layout.addWidget(switch, 0, Qt.AlignRight | Qt.AlignVCenter)
+                self.roots_list.setItemWidget(item, row)
+                self._root_switches[int(root.get("id", 0))] = switch
         finally:
             self._loading_roots = False
 
-    def toggle_root_visibility(self, item: QListWidgetItem) -> None:
+    @staticmethod
+    def _root_label(root: dict) -> str:
+        label = root.get("path", "")
+        if not root.get("exists"):
+            label += "（不可用）"
+        if root.get("hidden"):
+            label += "（已隐藏）"
+        extensions = (root.get("filter") or {}).get("include_ext") or []
+        if extensions:
+            preview = ", ".join(extensions[:5])
+            if len(extensions) > 5:
+                preview += f" 等 {len(extensions)} 项"
+            label += f"（仅 {preview}）"
+        return label
+
+    def _set_root_visible(self, root: dict, item: QListWidgetItem, visible: bool) -> None:
         if getattr(self, "_loading_roots", False):
             return
-        root = item.data(Qt.UserRole)
-        if not root:
-            return
-        hidden = item.checkState() != Qt.Checked
+        self.roots_list.setCurrentItem(item)
+        hidden = not visible
         try:
             request = urllib.request.Request(
                 f"{self.window.base_url}/api/roots/{root['id']}",
@@ -3214,7 +3238,7 @@ class SettingsDialog(QDialog):
             self.refresh_roots()
             return
         root["hidden"] = hidden
-        self.refresh_roots()
+        QTimer.singleShot(0, self.refresh_roots)
         self.window.run_js("window.anyfile && window.anyfile.refresh()")
 
     def add_root(self) -> None:
@@ -3535,7 +3559,7 @@ class SettingsDialog(QDialog):
         layout.addWidget(hint)
 
         header = QHBoxLayout()
-        for text_value, stretch in (("名称", 2), ("扩展名", 4), ("类型", 2), ("", 0)):
+        for text_value, stretch in (("名称", 2), ("扩展名", 4), ("类型", 2), ("显示", 0), ("", 0)):
             label = QLabel(text_value)
             label.setObjectName("dockHint")
             header.addWidget(label, stretch)
@@ -3602,9 +3626,13 @@ class SettingsDialog(QDialog):
         if index >= 0:
             base_input.setCurrentIndex(index)
 
+        visible = CapsuleSwitch()
+        visible.setToolTip("显示/隐藏这个基础分类")
+        visible.setChecked(not bool(category.get("hidden")) if category else True)
         row.addWidget(name_input, 2)
         row.addWidget(ext_input, 4)
         row.addWidget(base_input, 2)
+        row.addWidget(visible, 0, Qt.AlignCenter)
 
         if builtin:
             row.addSpacing(26)
@@ -3623,6 +3651,7 @@ class SettingsDialog(QDialog):
             "name": name_input,
             "extensions": ext_input,
             "base": base_input,
+            "visible": visible,
         }
         self.category_rows.append(entry)
         self.category_rows_layout.insertWidget(self.category_rows_layout.count() - 1, widget)
@@ -3665,6 +3694,7 @@ class SettingsDialog(QDialog):
                     ],
                     "base": entry["base"].currentData(),
                     "builtin": entry["builtin"],
+                    "hidden": not entry["visible"].isChecked(),
                 }
             )
         try:
