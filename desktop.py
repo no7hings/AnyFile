@@ -3952,7 +3952,8 @@ class CategoryTree(QTreeWidget):
     def dragMoveEvent(self, event: QDragMoveEvent) -> None:  # noqa: N802
         target = self._target(event)
         if self._category_id(event.mimeData()):
-            if target and str(target[1] or "").startswith("custom:") and target[2] and target[3]:
+            group_key = str(target[1] or "") if target else ""
+            if target and group_key.startswith("custom_group:") and target[2] and target[3]:
                 event.acceptProposedAction()
             else:
                 event.ignore()
@@ -3966,9 +3967,10 @@ class CategoryTree(QTreeWidget):
         target = self._target(event)
         category_id = self._category_id(event.mimeData())
         if category_id is not None:
+            group_key = str(target[1] or "") if target else ""
             if (
                 target
-                and str(target[1] or "").startswith("custom:")
+                and group_key.startswith("custom_group:")
                 and target[2]
                 and target[3]
                 and int(target[3]) != category_id
