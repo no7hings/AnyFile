@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 import threading
 import webbrowser
@@ -17,6 +18,7 @@ from pathlib import Path
 
 from anyfile import create_app
 from anyfile.config import DEFAULT_HOST, DEFAULT_PORT, data_dir
+from anyfile.logging_setup import configure_logging
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -31,6 +33,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    configure_logging()
+    logging.getLogger("anyfile").info(
+        "Web 启动：root=%s host=%s port=%s", args.root, args.host, args.port
+    )
     try:
         app = create_app(root=args.root)
     except OSError as exc:

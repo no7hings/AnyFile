@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import platform
 import sys
 import threading
@@ -118,6 +119,7 @@ from anyfile.desktop_sidebar import (
 )
 from anyfile.desktop_theme import apply_theme_to_app, get_ui_theme
 from anyfile.desktop_utils import build_icon, copy_file_to_clipboard
+from anyfile.library import Library
 from anyfile.desktop_widgets import (
     CapsuleSwitch,
     CategoryDelegate,
@@ -130,6 +132,8 @@ from anyfile.desktop_widgets import (
 
 APP_NAME = "AnyFile"
 APP_VERSION = "1.0"
+logger = logging.getLogger(__name__)
+
 JS_STATE = "window.anyfileState ? JSON.stringify(window.anyfileState) : ''"
 
 KIND_TABS = [
@@ -1591,15 +1595,90 @@ class AnyFileWindow(QMainWindow):
         else:
             self._notify("复制文件失败")
 
+    def poll_desktop_bridge(self) -> None:
+        bridge = getattr(self, "desktop_bridge", None)
+        if bridge is None:
+            return
+        for command in bridge.poll():
+            command_id = int(command.get("id") or 0)
+            action = str(command.get("action") or "")
+            arguments = command.get("arguments") or {}
+            try:
+                if action == "status":
+                    result = {
+                        "ok": True,
+                        "title": self.windowTitle(),
+                        "theme": self.theme,
+                        "players": len(self._players),
+                        "selected": (self.detail._current or {}).get("name", ""),
+                        "bridge": True,
+                    }
+                elif action == "screenshot":
+                    target = (
+                        data_dir()
+                        / "debug"
+                        / f"desktop-{time.strftime('%Y%m%d-%H%M%S')}-{command_id}.png"
+                    )
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    saved = self.grab().save(str(target))
+                    result = {
+                        "ok": bool(saved),
+                        "path": str(target),
+                        "error": "" if saved else "截图保存失败",
+                    }
+                elif action == "reveal":
+                    path = Path(str(arguments.get("path") or ""))
+                    logger.info("MCP 测试打开文件夹：%s", path)
+                    if not path.exists():
+                        result = {"ok": False, "error": "文件不存在", "path": str(path)}
+                    else:
+                        shell = bool(Library.reveal(path))
+                        qt = False
+                        if not shell:
+                            qt = bool(
+                                QDesktopServices.openUrl(
+                                    QUrl.fromLocalFile(str(path.parent))
+                                )
+                            )
+                        logger.info(
+                            "MCP 测试打开文件夹结果：shell=%s qt=%s path=%s",
+                            shell,
+                            qt,
+                            path,
+                        )
+                        result = {
+                            "ok": shell or qt,
+                            "shell": shell,
+                            "qtdesktop": qt,
+                            "path": str(path),
+                            "error": "" if (shell or qt) else "系统 Shell 拒绝访问",
+                        }
+                else:
+                    result = {"ok": False, "error": f"未知测试操作：{action}"}
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("MCP 测试操作失败：%s", action)
+                result = {"ok": False, "error": str(exc)}
+            bridge.complete(command_id, result)
+
     def _reveal_item(self, item: dict) -> None:
-        try:
-            request = urllib.request.Request(
-                f"{self.base_url}/api/reveal/{item['id']}", method="POST", data=b""
-            )
-            urllib.request.urlopen(request, timeout=5).read()
+        path_value = str(item.get("path") or "")
+        path = Path(path_value)
+        logger.info("右键打开文件夹：%s", path)
+        if not path.exists():
+            logger.warning("文件已不存在：%s", path)
+            self._notify("文件已不存在")
+            return
+        # 在 GUI 线程调用 Shell，避免 Flask 工作线程里 Shell 打开受限。
+        if Library.reveal(path):
             self._notify("已打开文件夹")
-        except Exception:  # noqa: BLE001
-            self._notify("无法打开所在文件夹")
+            return
+        opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+        logger.warning(
+            "本地 Shell 打开失败，QDesktopServices=%s，目录=%s",
+            opened,
+            path.parent,
+        )
+        self._notify("已打开文件夹" if opened else "无法打开所在文件夹")
 
     def _build_detail(self) -> None:
         self.detail = DetailPanel(self)
@@ -2056,6 +2135,9 @@ class AnyFileWindow(QMainWindow):
             adjacent_callback=adjacent,
             select_callback=select_current,
         )
+        player.volume_changed.connect(
+            lambda value, source=player: self._sync_player_volume(value, source)
+        )
         self._players.append(player)
 
         def cleanup() -> None:
@@ -2073,6 +2155,11 @@ class AnyFileWindow(QMainWindow):
             self.run_js(
                 f"window.anyfile && window.anyfile.consumePlayRequest({json.dumps(nonce)})"
             )
+
+    def _sync_player_volume(self, value: int, source) -> None:
+        for player in list(self._players):
+            if player is not source:
+                player.apply_global_volume(value)
 
     def _on_mute_action(self, checked: bool) -> None:
         self.run_js(f"window.anyfile && window.anyfile.setMuted({'true' if checked else 'false'})")
@@ -2336,6 +2423,9 @@ class AnyFileWindow(QMainWindow):
         self._save_dock_widths()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 命名
+        bridge = getattr(self, "desktop_bridge", None)
+        if bridge is not None:
+            bridge.detach()
         settings = self._settings()
         settings.setValue("window/geometry", self.saveGeometry())
         settings.setValue("window/state", self.saveState())

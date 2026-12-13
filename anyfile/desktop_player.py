@@ -332,6 +332,7 @@ class PlayerWindow(QDialog):
     """桌面原生播放器：全屏、速度、音轨/字幕、画面比例、上下集。"""
 
     preview_ready = Signal(str, int, str)
+    volume_changed = Signal(int)
 
     def __init__(
         self,
@@ -354,6 +355,7 @@ class PlayerWindow(QDialog):
         self._settings_store = parent._settings() if parent is not None and hasattr(parent, "_settings") else QSettings()
         self._speed = 1.0
         self._cover_widget = None
+        self._syncing_volume = False
         try:
             self._loop_mode = int(self._settings_store.value("player/loop", 0))
         except (TypeError, ValueError):
@@ -902,6 +904,21 @@ class PlayerWindow(QDialog):
         self._refresh_icons()
         self.update()
 
+    def _persist_volume(self, value: int) -> None:
+        try:
+            self._settings_store.setValue("player/volume", max(0, min(100, int(value))))
+            self._settings_store.sync()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def apply_global_volume(self, value: int) -> None:
+        """接收其他播放器同步过来的全局音量，不再反向广播。"""
+        self._syncing_volume = True
+        try:
+            self.volume.setValue(max(0, min(100, int(value))))
+        finally:
+            self._syncing_volume = False
+
     def _saved_volume(self) -> int:
         try:
             value = int(self._settings_store.value("player/volume", 90))
@@ -970,6 +987,9 @@ class PlayerWindow(QDialog):
         if value > 0 and self.audio.isMuted():
             self.audio.setMuted(False)
         self._update_mute_button()
+        self._persist_volume(value)
+        if not self._syncing_volume:
+            self.volume_changed.emit(value)
 
     def _update_mute_button(self) -> None:
         muted = self.audio.isMuted() or self.volume.value() == 0
@@ -1985,10 +2005,7 @@ class PlayerWindow(QDialog):
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self._save_resume()
-        try:
-            self._settings_store.setValue("player/volume", self.volume.value())
-        except Exception:  # noqa: BLE001
-            pass
+        self._persist_volume(self.volume.value())
         self._resume_timer.stop()
         self._preview_closed = True
         self._preview_debounce.stop()

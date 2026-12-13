@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import argparse
 import ctypes
-import os
 import json
+import logging
+import os
 import re
 import socket
 import struct
@@ -158,6 +159,7 @@ from anyfile.desktop_widgets import (
     TagEditDialog,
 )
 from anyfile.desktop_instance import DesktopInstance
+from anyfile.logging_setup import configure_logging
 from anyfile.desktop_theme import (
     PLAYER_QSS,
     QSS,
@@ -293,6 +295,10 @@ def main(argv: list[str] | None = None) -> int:
         help=argparse.SUPPRESS,
     )
     args = parser.parse_args(argv)
+    configure_logging()
+    logging.getLogger("anyfile").info(
+        "桌面版启动：root=%s port=%s", args.root, args.port
+    )
 
     explicit_root = Path(args.root).expanduser().resolve() if args.root else None
 
@@ -325,6 +331,7 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         if instance is not None:
             instance.close()
+        logging.getLogger("anyfile").exception("桌面版创建应用失败")
         print(f"[AnyFile] 启动失败：{exc}", file=sys.stderr)
         show_startup_error(str(exc))
         return 1
@@ -336,12 +343,21 @@ def main(argv: list[str] | None = None) -> int:
     thread.start()
 
     base_url = f"http://127.0.0.1:{port}"
+    logging.getLogger("anyfile").info("桌面版服务已启动：%s", base_url)
     print(f"[mcp] {base_url}/mcp", flush=True)
 
     apply_theme_to_app(qt_app, configured_theme())
 
     window = AnyFileWindow(base_url, library.root)
     window.server = server
+    if not args.screenshot:
+        window.desktop_bridge = library.desktop_bridge
+        library.desktop_bridge.attach()
+        bridge_timer = QTimer(window)
+        bridge_timer.setInterval(120)
+        bridge_timer.timeout.connect(window.poll_desktop_bridge)
+        bridge_timer.start()
+        window._desktop_bridge_timer = bridge_timer
     if not args.screenshot:
         screen = qt_app.primaryScreen()
         if screen is not None:
@@ -452,6 +468,7 @@ if __name__ == "__main__":
     except Exception as exc:  # noqa: BLE001
         import traceback
 
+        logging.getLogger("anyfile").exception("AnyFile 启动失败")
         traceback.print_exc()
         show_startup_error(f"AnyFile 启动失败：\n{exc}")
         raise SystemExit(1) from exc

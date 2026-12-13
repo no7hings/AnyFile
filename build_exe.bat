@@ -40,6 +40,7 @@ echo [3/3] Building AnyFile.exe...
     --noconfirm ^
     --clean ^
     --windowed ^
+    --uac-admin ^
     --onedir ^
     --name AnyFile ^
     --distpath "dist" ^
@@ -56,6 +57,10 @@ echo [3/3] Building AnyFile.exe...
     "desktop.py"
 
 if errorlevel 1 goto :build_failed
+
+rem build\AnyFile\AnyFile.exe is PyInstaller's intermediate launcher.
+rem It has no _internal folder and must never be started by users.
+if exist "build\AnyFile\AnyFile.exe" del /q "build\AnyFile\AnyFile.exe" >nul 2>nul
 
 if exist "README.md" copy /y "README.md" "dist\AnyFile\README.md" >nul
 

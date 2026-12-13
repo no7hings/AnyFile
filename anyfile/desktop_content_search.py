@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import time
 import urllib.error
 import urllib.request
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from pathlib import Path
+
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -29,6 +33,9 @@ from PySide6.QtWidgets import (
 
 from .desktop_theme import get_ui_theme
 from .desktop_utils import human_size
+from .library import Library
+
+logger = logging.getLogger(__name__)
 
 
 class ContentSearchWindow(QWidget):
@@ -441,13 +448,23 @@ class ContentSearchResultsDialog(QDialog):
             QMessageBox.warning(self, "打开文件", str(data.get("error") or "打开失败"))
 
     def _open_result_folder(self, result: dict) -> None:
-        try:
-            data = self._post_result_action(result, "reveal")
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "打开文件夹", f"打开文件夹失败：{exc}")
-            return
-        if not data.get("ok"):
-            QMessageBox.warning(self, "打开文件夹", str(data.get("error") or "打开文件夹失败"))
+        path_value = str(result.get("path") or "")
+        path = Path(path_value)
+        logger.info("搜索结果打开文件夹：%s", path)
+        if path_value and path.exists():
+            if Library.reveal(path):
+                return
+            opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+            logger.warning(
+                "搜索结果本地 Shell 打开失败，QDesktopServices=%s，目录=%s",
+                opened,
+                path.parent,
+            )
+            if opened:
+                return
+        else:
+            logger.warning("搜索结果路径不存在：%s", path)
+        QMessageBox.warning(self, "打开文件夹", "无法打开所在文件夹")
 
     def _locate_current(self) -> None:
         item = self.file_list.currentItem()

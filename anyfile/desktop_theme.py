@@ -217,8 +217,8 @@ QSlider#playerSeek::handle:horizontal { width: 10px; height: 10px; margin: -4px 
 QWidget#volumePanel { background: #262626; border: 1px solid #3a3a3a; border-radius: 8px; }
 QLabel#volumeValue { color: #d2d2d6; font-size: 11px; }
 QSlider#playerVolume::groove:vertical { width: 4px; background: #3a3a3a; border-radius: 2px; }
-QSlider#playerVolume::sub-page:vertical { background: #b8a9dd; border-radius: 2px; }
-QSlider#playerVolume::add-page:vertical { background: #3a3a3a; border-radius: 2px; }
+QSlider#playerVolume::sub-page:vertical { background: #3a3a3a; border-radius: 2px; }
+QSlider#playerVolume::add-page:vertical { background: #b8a9dd; border-radius: 2px; }
 QSlider#playerVolume::handle:vertical { height: 10px; width: 10px; margin: 0 -3px; border-radius: 5px; background: #e9e1fa; }
 QMenu { background: #262626; color: #d2d2d6; border: 1px solid #3a3a3a; padding: 5px; }
 QMenu::item { padding: 6px 22px 6px 12px; border-radius: 3px; }

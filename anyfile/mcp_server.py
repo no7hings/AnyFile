@@ -119,6 +119,27 @@ TOOLS: list[dict] = [
         },
     },
     {
+        "name": "desktop_test",
+        "description": (
+            "测试正在运行的 AnyFile 桌面窗口：status 查看状态，screenshot 截图，"
+            "reveal 调用真实的“打开文件夹”，logs 读取最新日志。不会修改文件。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["status", "screenshot", "reveal", "logs"],
+                    "default": "status",
+                },
+                "file_id": {"type": "string", "description": "reveal 时可用文件 id"},
+                "path": {"type": "string", "description": "reveal 时可直接指定文件路径"},
+                "lines": {"type": "integer", "minimum": 1, "maximum": 500, "default": 100},
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "scan_library",
         "description": "扫描全部资源目录并返回文件总数；大目录可能需要较长等待。",
         "inputSchema": {
@@ -783,6 +804,51 @@ class Organizer:
             }
         return {"ok": all(result["ok"] for result in results), "dry_run": False, "results": results}
 
+    def desktop_test(self, arguments: dict) -> dict:
+        action = str(arguments.get("action") or "status")
+        if action == "logs":
+            try:
+                lines = max(1, min(500, int(arguments.get("lines") or 100)))
+            except (TypeError, ValueError):
+                lines = 100
+            files = sorted(
+                (data_dir() / "logs").glob("anyfile-*.log*"),
+                key=lambda path: path.stat().st_mtime,
+                reverse=True,
+            ) if (data_dir() / "logs").is_dir() else []
+            if not files:
+                return {"ok": False, "error": "还没有日志文件"}
+            latest = files[0]
+            try:
+                content = latest.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError as exc:
+                return {"ok": False, "error": f"读取日志失败：{exc}"}
+            return {
+                "ok": True,
+                "path": str(latest),
+                "lines": content[-lines:],
+            }
+
+        bridge = getattr(self.library, "desktop_bridge", None)
+        if bridge is None:
+            return {"ok": False, "error": "当前进程没有桌面命令桥"}
+        if not getattr(bridge, "attached", False):
+            return {"ok": False, "error": "桌面窗口未连接，请先打开 AnyFile"}
+
+        args: dict = {}
+        if action == "reveal":
+            path_value = str(arguments.get("path") or "")
+            file_id = str(arguments.get("file_id") or "")
+            if not path_value and file_id:
+                item = self.library.get(file_id)
+                if not item:
+                    return {"ok": False, "error": f"找不到文件：{file_id}"}
+                path_value = str(item.get("path") or "")
+            if not path_value:
+                return {"ok": False, "error": "需要 file_id 或 path"}
+            args["path"] = path_value
+        return bridge.submit(action, args, timeout=15.0)
+
     def call(self, name: str, arguments: dict) -> dict:
         if name == "overview":
             return self.overview()
@@ -790,6 +856,8 @@ class Organizer:
             return self.list_roots()
         if name == "ui_action":
             return self.ui_action(arguments)
+        if name == "desktop_test":
+            return self.desktop_test(arguments)
         if name == "add_root":
             return self.add_root(arguments)
         if name == "update_root":

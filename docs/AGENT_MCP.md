@@ -56,6 +56,7 @@ DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `s
 | `remove_root` | 移除资源目录，不删除磁盘文件 |
 | `scan_library` | 扫描全部资源目录，大目录需要较长等待 |
 | `ui_action` | 模拟页面操作：切分类、标签筛选、网格/列表切换、选中/打开文件、搜索、排序、翻页、刷新 |
+| `desktop_test` | 测试已打开的桌面窗口：状态、截图、真实“打开文件夹”、按日期读取最新日志 |
 | `list_files` | 按关键词 / 分类 / 标签 / 类型列出文件，拿到文件 ID |
 | `create_category` | 新建自定义分类或分组 |
 | `update_category` | 改名或修改扩展名 |
@@ -72,6 +73,24 @@ DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `s
 | `assign_category` | 批量给文件添加/移除分类 |
 | `assign_tag` | 批量给文件添加/移除标签 |
 | `apply_operations` | 一次执行多个操作，支持 `dry_run`；实际执行使用单事务，任一操作失败会整体回滚 |
+
+## 桌面测试接口
+
+`desktop_test` 只操作已经打开的桌面窗口，不需要另开测试实例。它适合在用户正开着 AnyFile 时由 Agent 验证界面和系统交互。
+
+```text
+desktop_test {"action":"status"}
+desktop_test {"action":"logs","lines":200}
+desktop_test {"action":"screenshot"}
+desktop_test {"action":"reveal","file_id":"<file id>"}
+desktop_test {"action":"reveal","path":"F:\\video\\sample.mkv"}
+```
+
+- `status`：窗口标题、主题、播放器数量、当前选中文件、命令桥状态；
+- `screenshot`：保存到 `~/.any-file/debug/desktop-YYYYmmdd-HHMMSS-N.png`，返回绝对路径；
+- `reveal`：在当前 GUI 线程执行真实的打开文件夹流程，返回 `shell`、`qtdesktop` 和错误信息；
+- `logs`：读取 `~/.any-file/logs/anyfile-*.log` 的最新文件尾部，默认 100 行；
+- 网页版没有桌面窗口时，状态/截图/打开文件夹会返回“桌面窗口未连接”。
 
 ## 推荐使用顺序
 

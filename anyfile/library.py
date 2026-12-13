@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import logging
 import os
 import queue
 import re
@@ -37,6 +38,11 @@ from .config import data_dir, ensure_data_dir
 
 # 本项目自身的运行时目录，即使把资源根目录指到项目根也跳过
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+
+logger = logging.getLogger(__name__)
+
+from .desktop_bridge import DesktopBridge
+from .windows_shell import open_folder_with_shell
 
 PRIVATE_DIRS = {
     (BASE_DIR / "python").resolve(),
@@ -125,9 +131,11 @@ def _windows_startfile(path: Path) -> bool:
         initialized = ole32.CoInitialize(None) in (0, 1)
         os.startfile(str(path))  # type: ignore[attr-defined]
         return True
-    except OSError:
+    except OSError as exc:
+        logger.warning("os.startfile 失败：%s（%s）", path, exc)
         return False
     except Exception:  # noqa: BLE001
+        logger.exception("os.startfile 异常：%s", path)
         return False
     finally:
         if initialized:
@@ -184,8 +192,15 @@ def _windows_reveal(path: Path) -> bool:
         result = shell32.SHOpenFolderAndSelectItems(folder_pidl, 1, pidls, 0)
         ole32.CoTaskMemFree(folder_pidl)
         ole32.CoTaskMemFree(file_pidl)
+        if result != 0:
+            logger.warning(
+                "SHOpenFolderAndSelectItems 失败：0x%08X %s",
+                result & 0xFFFFFFFF,
+                path,
+            )
         return result == 0
     except Exception:  # noqa: BLE001
+        logger.exception("SHOpenFolderAndSelectItems 异常：%s", path)
         return False
     finally:
         if initialized and ole32 is not None:
@@ -220,6 +235,7 @@ class Library:
         self._basic_map = {item["key"]: item for item in self._basic_categories}
         self._roots = self._load_roots(seed=seed_root)
 
+        self.desktop_bridge = DesktopBridge()
         self._probe_pool = ThreadPoolExecutor(max_workers=probe_workers, thread_name_prefix="probe")
         self._progress_lock = threading.Lock()
         self._scan_progress = {
@@ -1212,11 +1228,20 @@ class Library:
     @staticmethod
     def reveal(path: Path) -> bool:
         if sys.platform == "win32":
+            logger.info("尝试在资源管理器中定位：%s", path)
             if _windows_reveal(path):
+                logger.info("SHOpenFolderAndSelectItems 成功：%s", path)
                 return True
-            # 某些受限会话里新起 explorer.exe 会 0xc0000142；
-            # 退回 ShellExecute 打开所在文件夹，不再强杀/新起 explorer。
-            return _windows_open_folder(path.parent)
+            # 不创建 explorer 子进程：让已有 Explorer 的 Shell COM 打开父目录。
+            if open_folder_with_shell(path.parent):
+                logger.info("Shell.Application 打开目录成功：%s", path.parent)
+                return True
+            opened = _windows_open_folder(path.parent)
+            if opened:
+                logger.info("os.startfile 打开父目录成功：%s", path.parent)
+                return True
+            logger.warning("打开文件夹最终失败：%s", path)
+            return False
         try:
             if sys.platform == "darwin":
                 subprocess.Popen(["open", "-R", str(path)])
