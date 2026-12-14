@@ -111,8 +111,6 @@ from anyfile.desktop_player import (
 from anyfile.desktop_settings import RootCard, RootFilterDialog, SettingsDialog
 from anyfile.desktop_sidebar import (
     CategoryTree,
-    SidebarSplitter,
-    SidebarSplitterHandle,
     TagChip,
     TagGroupHeader,
     TagGroupSection,
@@ -127,6 +125,7 @@ from anyfile.desktop_widgets import (
     DetailScrollArea,
     DockTitleBar,
     FlowLayout,
+    SwitchMenuAction,
     TagEditDialog,
 )
 
@@ -135,6 +134,17 @@ APP_VERSION = "1.0"
 logger = logging.getLogger(__name__)
 
 JS_STATE = "window.anyfileState ? JSON.stringify(window.anyfileState) : ''"
+
+
+class LoggingWebPage(QWebEnginePage):
+    """把网页里的 JS 错误写入应用日志，方便定位白屏。"""
+
+    def javaScriptConsoleMessage(self, level, message, line, source):  # noqa: N802
+        try:
+            logger.warning("Web JS %s:%s %s", source, line, message)
+        except Exception:  # noqa: BLE001
+            pass
+        super().javaScriptConsoleMessage(level, message, line, source)
 
 KIND_TABS = [
     ("all", "全部"),
@@ -309,7 +319,7 @@ class AnyFileWindow(QMainWindow):
         profile.setPersistentStoragePath(str(self.data_root / "webview"))
         profile.setCachePath(str(self.data_root / "webview-cache"))
         profile.setPersistentCookiesPolicy(QWebEngineProfile.AllowPersistentCookies)
-        page = QWebEnginePage(profile, self.view)
+        page = LoggingWebPage(profile, self.view)
         self.view.setPage(page)
         self.view.page().setBackgroundColor(
             QColor("#f4f4f7" if self.theme == "light" else "#1f1f1f")
@@ -360,15 +370,13 @@ class AnyFileWindow(QMainWindow):
     def _build_sidebar(self) -> None:
         panel = QWidget()
         layout = QVBoxLayout(panel)
-        # splitter 本身铺满侧栏；内容缩进放到 tree 包装层和标签面板里。
         layout.setContentsMargins(0, 10, 0, 10)
-        layout.setSpacing(8)
+        layout.setSpacing(0)
 
         self.tree = CategoryTree()
         self.tree.setHeaderHidden(True)
         self.tree.setColumnCount(1)
         self.tree.setRootIsDecorated(False)
-        self.tree.setIndentation(0)
         self.tree.setIndentation(0)
         self.tree.setUniformRowHeights(True)
         self.tree.setMouseTracking(True)
@@ -385,12 +393,6 @@ class AnyFileWindow(QMainWindow):
         self.tree.itemCollapsed.connect(self._on_category_expansion_changed)
         self._rebuild_categories()
 
-        splitter = SidebarSplitter(Qt.Vertical)
-        splitter.setObjectName("sidebarSplitter")
-        splitter.setChildrenCollapsible(False)
-        splitter.setHandleWidth(5)
-        self.sidebar_splitter = splitter
-        splitter.splitterMoved.connect(self._save_sidebar_splitter)
         self.tree_container = QWidget()
         tree_layout = QVBoxLayout(self.tree_container)
         tree_layout.setContentsMargins(18, 0, 2, 0)
@@ -407,21 +409,12 @@ class AnyFileWindow(QMainWindow):
         )
         self.show_empty_categories.toggled.connect(self._toggle_show_empty_categories)
         tree_layout.addWidget(self.tree)
-        splitter.addWidget(self.tree_container)
+        layout.addWidget(self.tree_container, 1)
 
         self.tag_panel = QWidget()
         tag_layout = QVBoxLayout(self.tag_panel)
-        tag_layout.setContentsMargins(18, 0, 0, 0)
+        tag_layout.setContentsMargins(18, 10, 0, 10)
         tag_layout.setSpacing(2)
-
-        tag_title_row = QHBoxLayout()
-        tag_title_row.setContentsMargins(0, 0, 0, 2)
-        tag_title = QLabel("标签")
-        tag_title.setObjectName("dockTitleLabel")
-        tag_title.setFixedHeight(28)
-        tag_title.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        tag_title_row.addWidget(tag_title)
-        tag_title_row.addStretch(1)
         self.tag_controls = QWidget()
         tag_controls = QHBoxLayout(self.tag_controls)
         tag_controls.setContentsMargins(0, 0, 0, 0)
@@ -434,14 +427,12 @@ class AnyFileWindow(QMainWindow):
         )
         self.show_empty_tags.toggled.connect(self._toggle_show_empty_tags)
         self.tag_add_button = QToolButton(self.tag_panel)
-        self.tag_add_button.setObjectName("tagAdd")
-        self.tag_add_button.setText("⋯")
+        self.tag_add_button.setObjectName("dockMore")
+        self.tag_add_button.setText("•••")
         self.tag_add_button.setToolTip("标签选项")
         self.tag_add_button.setCursor(Qt.PointingHandCursor)
         self.tag_add_button.clicked.connect(self._show_tag_add_menu)
         tag_controls.addWidget(self.tag_add_button)
-        tag_title_row.addWidget(self.tag_controls)
-        tag_layout.addLayout(tag_title_row)
 
         self.tag_scroll = QScrollArea()
         self.tag_scroll.setWidgetResizable(True)
@@ -461,10 +452,6 @@ class AnyFileWindow(QMainWindow):
         self._active_tag_ids: set[int] = set()
         self._rebuild_tags()
 
-        splitter.addWidget(self.tag_panel)
-        splitter.setSizes([430, 170])
-        layout.addWidget(splitter, 1)
-
         self.sidebar_menu_button = QToolButton(self)
         self.sidebar_menu_button.setObjectName("dockMore")
         self.sidebar_menu_button.setText("•••")
@@ -477,10 +464,24 @@ class AnyFileWindow(QMainWindow):
         self.sidebar_menu.addSeparator()
         self.sidebar_menu.addAction("打开资源文件夹", self.window_open_folder)
         self.sidebar_menu.addSeparator()
-        self.category_empty_action = self.sidebar_menu.addAction("显示空分类")
-        self.category_empty_action.setCheckable(True)
-        self.category_empty_action.setChecked(self.show_empty_categories.isChecked())
-        self.category_empty_action.toggled.connect(self.show_empty_categories.setChecked)
+        self.category_empty_action = SwitchMenuAction(
+            self.sidebar_menu,
+            "显示空分类",
+            self.show_empty_categories.isChecked(),
+            self.show_empty_categories.setChecked,
+        )
+        self.sidebar_menu.addAction(self.category_empty_action)
+        self.ignore_classified_action = SwitchMenuAction(
+            self.sidebar_menu,
+            "忽略已分类",
+            False,
+            self._set_ignore_classified,
+        )
+        self.sidebar_menu.addAction(self.ignore_classified_action)
+        self.sidebar_menu.addSeparator()
+        self.sidebar_menu.addAction(
+            "分类与标签使用引导…", self.show_category_guide
+        )
         self.sidebar_menu_button.setMenu(self.sidebar_menu)
         self.category_controls.layout().addWidget(self.sidebar_menu_button)
 
@@ -511,6 +512,25 @@ class AnyFileWindow(QMainWindow):
             QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable | QDockWidget.DockWidgetClosable
         )
         self.addDockWidget(Qt.LeftDockWidgetArea, self.sidebar_dock)
+
+        self.tag_dock = QDockWidget("标签", self)
+        self.tag_dock.setObjectName("tagDock")
+        self.tag_dock.setWidget(self.tag_panel)
+        self.tag_dock.setTitleBarWidget(
+            DockTitleBar(
+                self.tag_dock,
+                "标签",
+                extra_widget=self.tag_controls,
+            )
+        )
+        self.tag_dock.setMinimumWidth(190)
+        self.tag_dock.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
+        self.tag_dock.setFeatures(
+            QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable | QDockWidget.DockWidgetClosable
+        )
+        self.addDockWidget(Qt.LeftDockWidgetArea, self.tag_dock)
+        self.splitDockWidget(self.sidebar_dock, self.tag_dock, Qt.Vertical)
+        self.resizeDocks([self.sidebar_dock, self.tag_dock], [430, 170], Qt.Vertical)
 
     def _attach_space_switcher(self) -> None:
         self.menu_strip.set_corner_widget(self.space_button)
@@ -546,9 +566,14 @@ class AnyFileWindow(QMainWindow):
         self._set_space_name(str(data.get("active_name") or "默认空间"))
         self.space_menu.clear()
         for space in spaces:
-            action = self.space_menu.addAction(str(space.get("name") or ""))
-            action.setCheckable(True)
-            action.setChecked(space.get("id") == active)
+            name = str(space.get("name") or "")
+            is_active = space.get("id") == active
+            label = f"{name}  ·  当前空间" if is_active else name
+            action = self.space_menu.addAction(label)
+            if is_active:
+                font = action.font()
+                font.setBold(True)
+                action.setFont(font)
             action.triggered.connect(
                 lambda _checked=False, space_id=space.get("id"): self.activate_space(space_id)
             )
@@ -716,6 +741,13 @@ class AnyFileWindow(QMainWindow):
             action.blockSignals(False)
         self._apply_category_visibility()
 
+    def _set_ignore_classified(self, checked: bool) -> None:
+        self.run_js(
+            "window.anyfile && window.anyfile.setIgnoreClassified("
+            + ("true" if checked else "false")
+            + ")"
+        )
+
     def _apply_category_visibility(self) -> None:
         if not hasattr(self, "show_empty_categories"):
             return
@@ -725,16 +757,11 @@ class AnyFileWindow(QMainWindow):
                 item.setHidden(False)
             return
 
-        mode = str(getattr(self, "_last_mode", "") or "")
-        visible: dict[int, bool] = {}
         for item in self.category_items:
-            key = str(item.data(0, Qt.UserRole) or "")
             count = int(item.data(0, Qt.UserRole + 1) or 0)
             is_group = item.data(0, Qt.UserRole + 4) == "group"
-            active = key == mode
             if not is_group:
-                visible[id(item)] = active or count > 0
-                item.setHidden(not visible[id(item)])
+                item.setHidden(count <= 0)
 
         ordered = sorted(
             self.category_items,
@@ -744,25 +771,18 @@ class AnyFileWindow(QMainWindow):
         for item in ordered:
             if item.data(0, Qt.UserRole + 4) != "group":
                 continue
-            key = str(item.data(0, Qt.UserRole) or "")
             count = int(item.data(0, Qt.UserRole + 1) or 0)
             child_visible = any(
                 not item.child(index).isHidden() for index in range(item.childCount())
             )
-            active = key == mode
-            show = active or count > 0 or child_visible
-            visible[id(item)] = show
+            show = count > 0 or child_visible
             item.setHidden(not show)
 
         basic_visible = any(
             not self.basic_group.child(index).isHidden()
             for index in range(self.basic_group.childCount())
         )
-        basic_active = mode in {"all", *[
-            str(item.data(0, Qt.UserRole) or "") for item in self.category_items
-            if item.parent() is self.basic_group
-        ]}
-        self.basic_group.setHidden(not (basic_active or basic_visible))
+        self.basic_group.setHidden(not basic_visible)
 
     def _saved_expanded_groups(self) -> set[str] | None:
         raw = self._settings().value("ui/expandedGroups", "")
@@ -950,10 +970,15 @@ class AnyFileWindow(QMainWindow):
         menu.addAction("新建标签", self.add_tag_dialog)
         menu.addAction("新建标签分组", self.add_tag_group_dialog)
         menu.addSeparator()
-        empty = menu.addAction("显示空标签")
-        empty.setCheckable(True)
-        empty.setChecked(self.show_empty_tags.isChecked())
-        empty.toggled.connect(self.show_empty_tags.setChecked)
+        empty = SwitchMenuAction(
+            menu,
+            "显示空标签",
+            self.show_empty_tags.isChecked(),
+            self.show_empty_tags.setChecked,
+        )
+        menu.addAction(empty)
+        menu.addSeparator()
+        menu.addAction("分类与标签使用引导…", self.show_category_guide)
         menu.exec(self.tag_add_button.mapToGlobal(self.tag_add_button.rect().bottomLeft()))
 
     def add_tag_group_dialog(self) -> None:
@@ -1232,6 +1257,51 @@ class AnyFileWindow(QMainWindow):
         self.run_js("window.anyfile && window.anyfile.reloadTags()")
         self._notify("已新建标签")
 
+    def _create_tag_and_assign(self, file_ids: list[str]) -> None:
+        if not file_ids:
+            return
+        name, ok = QInputDialog.getText(
+            self, "新建标签并添加", "标签名称："
+        )
+        if not ok or not name.strip():
+            return
+        payload = {"name": name.strip()}
+        groups = self._fetch_tag_groups()
+        if groups:
+            options = ["未分组"] + [group.get("name", "") for group in groups]
+            choice, chosen = QInputDialog.getItem(
+                self, "新建标签并添加", "标签分组：", options, 0, False
+            )
+            if not chosen:
+                return
+            if choice != "未分组":
+                for group in groups:
+                    if group.get("name") == choice:
+                        payload["group_id"] = group["id"]
+                        break
+        try:
+            request = urllib.request.Request(
+                f"{self.base_url}/api/tags",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=6) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "新建标签失败", str(exc))
+            return
+        if not data.get("ok"):
+            QMessageBox.warning(self, "新建标签失败", data.get("error", "无法保存标签"))
+            return
+        try:
+            tag_id = int(data.get("id"))
+        except (TypeError, ValueError):
+            QMessageBox.warning(self, "新建标签失败", "服务没有返回新标签 ID")
+            return
+        self._rebuild_tags()
+        self._update_file_tags(file_ids, tag_id, True)
+
     def delete_tag(self, tag: dict) -> None:
         dialog = QMessageBox(self)
         dialog.setWindowTitle("删除标签")
@@ -1359,7 +1429,34 @@ class AnyFileWindow(QMainWindow):
             }
         )
 
-    def _post_category_raw(self, payload: dict) -> list[dict] | None:
+    def _create_category_and_assign(self, file_ids: list[str]) -> None:
+        if not file_ids:
+            return
+        parent_id = self._pick_group()
+        if parent_id is None:
+            return
+        name, ok = QInputDialog.getText(
+            self, "新建分类并添加", "分类名称："
+        )
+        if not ok or not name.strip():
+            return
+        tree, category_id = self._post_category_with_id(
+            {
+                "parent_id": parent_id,
+                "name": name.strip(),
+                "extensions": "",
+                "is_group": False,
+            }
+        )
+        if tree is None:
+            return
+        if category_id is None:
+            QMessageBox.warning(self, "新建分类失败", "服务没有返回新分类 ID")
+            return
+        self._after_categories_changed()
+        self._update_category_files(file_ids, category_id, True)
+
+    def _post_category_with_id(self, payload: dict) -> tuple[list[dict] | None, int | None]:
         try:
             request = urllib.request.Request(
                 f"{self.base_url}/api/categories",
@@ -1371,11 +1468,19 @@ class AnyFileWindow(QMainWindow):
                 data = json.loads(response.read().decode("utf-8"))
         except Exception as exc:  # noqa: BLE001
             QMessageBox.warning(self, "操作失败", str(exc))
-            return None
+            return None, None
         if not data.get("ok"):
             QMessageBox.warning(self, "操作失败", data.get("error", "无法保存分类"))
-            return None
-        return data.get("tree") or []
+            return None, None
+        try:
+            category_id = int(data.get("id"))
+        except (TypeError, ValueError):
+            category_id = None
+        return data.get("tree") or [], category_id
+
+    def _post_category_raw(self, payload: dict) -> list[dict] | None:
+        tree, _category_id = self._post_category_with_id(payload)
+        return tree
 
     def _post_category(self, payload: dict) -> None:
         if self._post_category_raw(payload) is None:
@@ -1389,7 +1494,8 @@ class AnyFileWindow(QMainWindow):
         answer = QMessageBox.question(
             self,
             "删除分类",
-            f"确定删除「{item.text(0)}」及其所有子分类吗？",
+            f"确定删除「{item.text(0)}」及其所有子分类吗？\n"
+            "这只删除分类和关联关系，不会移动或删除磁盘文件。",
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -1417,8 +1523,8 @@ class AnyFileWindow(QMainWindow):
         script = (
             "(() => { const el = document.elementFromPoint("
             f"{position.x()}, {position.y()});"
-            " const card = el && el.closest('.card[data-id]');"
-            " return card ? card.dataset.id : ''; })()"
+            " const target = el && el.closest('.card[data-id], .list-row[data-id]');"
+            " return target ? target.dataset.id : ''; })()"
         )
         self.view.page().runJavaScript(script, lambda file_id: self._show_file_menu(file_id, position))
 
@@ -1463,14 +1569,20 @@ class AnyFileWindow(QMainWindow):
                 else set(item.get("category_ids") or [])
             )
             for category_id, label in options:
-                action = submenu.addAction(label)
-                action.setCheckable(True)
-                action.setChecked(category_id in assigned)
-                action.triggered.connect(
+                switch = SwitchMenuAction(
+                    submenu,
+                    label,
+                    category_id in assigned,
                     lambda checked, cid=category_id: self._update_category_files(
                         file_ids, cid, checked
-                    )
+                    ),
                 )
+                submenu.addAction(switch)
+        submenu.addSeparator()
+        submenu.addAction(
+            "新建分类并添加…",
+            lambda: self._create_category_and_assign(file_ids),
+        )
         menu.addSeparator()
         tag_menu = menu.addMenu("标签" + suffix)
         tags = self._fetch_tags()
@@ -1484,14 +1596,20 @@ class AnyFileWindow(QMainWindow):
                 else set(item.get("tag_ids") or [])
             )
             for tag in tags:
-                action = tag_menu.addAction(tag.get("name", ""))
-                action.setCheckable(True)
-                action.setChecked(tag["id"] in assigned_tags)
-                action.triggered.connect(
+                switch = SwitchMenuAction(
+                    tag_menu,
+                    tag.get("name", ""),
+                    tag["id"] in assigned_tags,
                     lambda checked, tid=tag["id"]: self._update_file_tags(
                         file_ids, tid, checked
-                    )
+                    ),
                 )
+                tag_menu.addAction(switch)
+        tag_menu.addSeparator()
+        tag_menu.addAction(
+            "新建标签并添加…",
+            lambda: self._create_tag_and_assign(file_ids),
+        )
         menu.addSeparator()
         menu.addAction("删除文件", lambda: self._delete_file(item))
         menu.exec(self.view.mapToGlobal(position))
@@ -1703,6 +1821,20 @@ class AnyFileWindow(QMainWindow):
 
     # ---------------------------------------------------------------- 菜单
 
+    def _add_dock_switch(self, menu: QMenu, title: str, dock: QDockWidget) -> None:
+        switch = SwitchMenuAction(
+            menu,
+            title,
+            not dock.isHidden(),
+            dock.setVisible,
+        )
+        menu.addAction(switch)
+        dock.visibilityChanged.connect(
+            lambda _visible, item=switch, target=dock: item.setChecked(
+                not target.isHidden()
+            )
+        )
+
     def _build_menus(self) -> None:
         bar = self.menu_strip
 
@@ -1720,8 +1852,9 @@ class AnyFileWindow(QMainWindow):
         file_menu.addAction(quit_action)
 
         view_menu = bar.addMenu("视图")
-        view_menu.addAction(self.sidebar_dock.toggleViewAction())
-        view_menu.addAction(self.detail_dock.toggleViewAction())
+        self._add_dock_switch(view_menu, "分类", self.sidebar_dock)
+        self._add_dock_switch(view_menu, "标签", self.tag_dock)
+        self._add_dock_switch(view_menu, "详情", self.detail_dock)
         view_menu.addSeparator()
         reset = QAction("重置面板布局", self)
         reset.triggered.connect(self.reset_layout)
@@ -1733,17 +1866,23 @@ class AnyFileWindow(QMainWindow):
         settings.triggered.connect(self.open_settings)
         preferences_menu.addAction(settings)
         preferences_menu.addSeparator()
-        self.theme_action = QAction("深色（默认开）", self)
-        self.theme_action.setCheckable(True)
-        self.theme_action.setChecked(self.theme == "dark")
-        self.theme_action.setStatusTip("勾选为深色主题，取消勾选切换为浅色主题；默认开启")
-        self.theme_action.toggled.connect(self._on_theme_action)
+        self.theme_action = SwitchMenuAction(
+            preferences_menu,
+            "深色（默认开）",
+            self.theme == "dark",
+            self._on_theme_action,
+        )
+        self.theme_action.setStatusTip("开启为深色主题，关闭切换为浅色主题；默认开启")
         preferences_menu.addAction(self.theme_action)
-        self.mute_action = QAction("全局静音", self)
-        self.mute_action.setCheckable(True)
-        self.mute_action.setShortcut("Ctrl+M")
-        self.mute_action.triggered.connect(self._on_mute_action)
+        self.mute_action = SwitchMenuAction(
+            preferences_menu,
+            "全局静音",
+            self._muted,
+            self._on_mute_action,
+        )
         preferences_menu.addAction(self.mute_action)
+        self._mute_shortcut = QShortcut(QKeySequence("Ctrl+M"), self)
+        self._mute_shortcut.activated.connect(self.mute_action.toggle)
 
         tools_menu = bar.addMenu("工具")
         content_search = QAction("文档内容搜索…", self)
@@ -1752,6 +1891,15 @@ class AnyFileWindow(QMainWindow):
         tools_menu.addAction(content_search)
 
         help_menu = bar.addMenu("帮助")
+        mcp_help = QAction("MCP 接入说明…", self)
+        mcp_help.triggered.connect(self.show_mcp_help)
+        help_menu.addAction(mcp_help)
+        category_guide = QAction("分类与标签使用引导…", self)
+        category_guide.triggered.connect(self.show_category_guide)
+        help_menu.addAction(category_guide)
+        command_help = QAction("功能与快捷键说明…", self)
+        command_help.triggered.connect(self.show_help)
+        help_menu.addAction(command_help)
         guide = QAction("使用引导…", self)
         guide.setShortcut("F1")
         guide.triggered.connect(
@@ -1959,6 +2107,10 @@ class AnyFileWindow(QMainWindow):
                 self.mute_action.blockSignals(False)
             for player in self._players:
                 player.set_muted(muted)
+
+        ignore_classified = bool(state.get("ignoreClassified"))
+        if hasattr(self, "ignore_classified_action"):
+            self.ignore_classified_action.setChecked(ignore_classified)
 
         remember_play = state.get("rememberPlayback")
         if isinstance(remember_play, bool) and remember_play != getattr(self, "_remember_playback", True):
@@ -2345,6 +2497,45 @@ class AnyFileWindow(QMainWindow):
         finally:
             self._settings_open = False
 
+    def show_category_guide(self) -> None:
+        from anyfile.desktop_help import show_categories_guide_dialog
+
+        show_categories_guide_dialog(self)
+
+    def show_help(self) -> None:
+        from anyfile.desktop_help import show_help_dialog
+
+        show_help_dialog(self, f"{self.base_url}/mcp")
+
+    def show_mcp_help(self) -> None:
+        url = f"{self.base_url}/mcp"
+        profile_path = r"%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml"
+        config = (
+            "- insert:\n"
+            "    - id: anyfile-mcp\n"
+            "      name: '@deepseek-ai/dsh-mcp-client'\n"
+            "      config:\n"
+            "        serverName: anyfile\n"
+            "        transport: streamable-http\n"
+            f"        url: {url}\n"
+            "        failOnStartupError: false"
+        )
+        box = QMessageBox(self)
+        box.setWindowTitle("MCP 接入说明")
+        box.setIcon(QMessageBox.Information)
+        box.setText("AnyFile 已内置 MCP 服务，不需要单独启动程序。")
+        box.setInformativeText(
+            f"MCP 地址（AnyFile 运行期间有效）：\n{url}\n\n"
+            f"DSH Desktop：把下面的配置追加到\n{profile_path}\n然后重启 DSH：\n\n"
+            f"{config}\n\n"
+            "AnyFile 没有启动时不影响 DSH；启动 AnyFile 后会自动提供工具。\n"
+            "如果 8848 被占用，AnyFile 会换端口，以这里显示的地址为准。\n"
+            "完整说明见安装目录 docs/AGENT_MCP.md。"
+        )
+        box.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        box.setStandardButtons(QMessageBox.Ok)
+        box.exec()
+
     def show_about(self) -> None:
         QMessageBox.about(
             self,
@@ -2361,11 +2552,12 @@ class AnyFileWindow(QMainWindow):
         return QSettings(str(self.data_root / "settings.ini"), QSettings.IniFormat)
 
     def _save_sidebar_splitter(self, *_args) -> None:
-        if not hasattr(self, "sidebar_splitter"):
+        if not hasattr(self, "tag_dock"):
             return
         try:
+            heights = [self.sidebar_dock.height(), self.tag_dock.height()]
             self._settings().setValue(
-                "ui/sidebarSplitter", self.sidebar_splitter.saveState()
+                "ui/sidebarDockHeights", json.dumps(heights)
             )
         except Exception:  # noqa: BLE001
             pass
@@ -2388,10 +2580,20 @@ class AnyFileWindow(QMainWindow):
         state = settings.value("window/state")
         if state:
             self.restoreState(state)
-        splitter_state = settings.value("ui/sidebarSplitter")
-        if splitter_state and hasattr(self, "sidebar_splitter"):
+        heights = settings.value("ui/sidebarDockHeights")
+        if heights and hasattr(self, "tag_dock"):
             try:
-                self.sidebar_splitter.restoreState(splitter_state)
+                values = json.loads(str(heights))
+                if (
+                    isinstance(values, list)
+                    and len(values) == 2
+                    and all(int(value) > 0 for value in values)
+                ):
+                    self.resizeDocks(
+                        [self.sidebar_dock, self.tag_dock],
+                        [int(values[0]), int(values[1])],
+                        Qt.Vertical,
+                    )
             except Exception:  # noqa: BLE001
                 pass
         widths = settings.value("ui/dockWidths")
@@ -2413,12 +2615,14 @@ class AnyFileWindow(QMainWindow):
 
     def reset_layout(self) -> None:
         self.sidebar_dock.setVisible(True)
+        self.tag_dock.setVisible(True)
         self.detail_dock.setVisible(True)
         self.addDockWidget(Qt.LeftDockWidgetArea, self.sidebar_dock)
+        self.addDockWidget(Qt.LeftDockWidgetArea, self.tag_dock)
+        self.splitDockWidget(self.sidebar_dock, self.tag_dock, Qt.Vertical)
         self.addDockWidget(Qt.RightDockWidgetArea, self.detail_dock)
         self.resizeDocks([self.sidebar_dock, self.detail_dock], [215, 310], Qt.Horizontal)
-        if hasattr(self, "sidebar_splitter"):
-            self.sidebar_splitter.setSizes([430, 170])
+        self.resizeDocks([self.sidebar_dock, self.tag_dock], [430, 170], Qt.Vertical)
         self._save_sidebar_splitter()
         self._save_dock_widths()
 
@@ -2426,6 +2630,12 @@ class AnyFileWindow(QMainWindow):
         bridge = getattr(self, "desktop_bridge", None)
         if bridge is not None:
             bridge.detach()
+        startup_splash = getattr(self, "_startup_splash", None)
+        if startup_splash is not None:
+            try:
+                startup_splash.close()
+            except Exception:  # noqa: BLE001
+                pass
         settings = self._settings()
         settings.setValue("window/geometry", self.saveGeometry())
         settings.setValue("window/state", self.saveState())

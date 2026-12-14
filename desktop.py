@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import sys
 
-from anyfile.desktop_app import *  # noqa: F401,F403
-from anyfile.desktop_app import main
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from anyfile.desktop_launcher import launch
+
+    raise SystemExit(launch())
+else:
+    # 测试和外部模块 `from desktop import ...` 继续兼容。
+    from anyfile.desktop_app import *  # noqa: F401,F403
+    from anyfile.desktop_app import main

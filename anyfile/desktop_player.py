@@ -69,6 +69,7 @@ from .desktop_theme import (
     themed_qss,
 )
 from .desktop_utils import find_subtitle_file, fmt_time, parse_subtitle_file
+from .desktop_widgets import SwitchMenuAction
 
 
 class LoadingPulse(QWidget):
@@ -535,6 +536,16 @@ class PlayerWindow(QDialog):
         self.loading_overlay = PlayerLoadingOverlay(self.body)
         self.loading_overlay.hide()
 
+        self.volume_overlay = QLabel(self.body)
+        self.volume_overlay.setObjectName("playerVolumeOverlay")
+        self.volume_overlay.setAlignment(Qt.AlignCenter)
+        self.volume_overlay.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.volume_overlay.setFixedSize(200, 68)
+        self.volume_overlay.hide()
+        self._volume_overlay_timer = QTimer(self)
+        self._volume_overlay_timer.setSingleShot(True)
+        self._volume_overlay_timer.timeout.connect(self.volume_overlay.hide)
+
         self.subtitle_overlay = QLabel(self.video_stage)
         self.subtitle_overlay.installEventFilter(self)
         self.subtitle_overlay.setObjectName("playerSubtitle")
@@ -726,11 +737,13 @@ class PlayerWindow(QDialog):
         self.snapshot_button.clicked.connect(self.save_snapshot)
 
         self.settings_menu = QMenu(self)
-        self.playlist_action = self.settings_menu.addAction(
-            self._icon(QStyle.SP_FileDialogListView), "播放列表"
+        self.playlist_action = SwitchMenuAction(
+            self.settings_menu,
+            "播放列表",
+            False,
+            self._toggle_playlist,
         )
-        self.playlist_action.setCheckable(True)
-        self.playlist_action.triggered.connect(self._toggle_playlist)
+        self.settings_menu.addAction(self.playlist_action)
         self.snapshot_action = self.settings_menu.addAction(
             self._icon(QStyle.SP_DialogSaveButton),
             "保存当前帧",
@@ -893,7 +906,6 @@ class PlayerWindow(QDialog):
             )
         )
         self.center_play.setIcon(self._icon(QStyle.SP_MediaPlay, "#ffffff"))
-        self.playlist_action.setIcon(self._icon(QStyle.SP_FileDialogListView))
         self.snapshot_action.setIcon(self._icon(QStyle.SP_DialogSaveButton))
         self.system_action.setIcon(self._icon(QStyle.SP_ComputerIcon))
 
@@ -997,6 +1009,33 @@ class PlayerWindow(QDialog):
             self._icon(QStyle.SP_MediaVolumeMuted if muted else QStyle.SP_MediaVolume)
         )
         self.mute_button.setToolTip("音量")
+
+    def _adjust_volume(self, delta: int) -> None:
+        self.volume.setValue(max(0, min(100, self.volume.value() + delta)))
+        self._show_volume_overlay(self.volume.value())
+
+    def _show_volume_overlay(self, value: int) -> None:
+        if not hasattr(self, "volume_overlay"):
+            return
+        self.volume_overlay.setText(f"音量 {value}%")
+        self._position_volume_overlay()
+        self.volume_overlay.show()
+        self.volume_overlay.raise_()
+        self._volume_overlay_timer.start(2000)
+
+    def _position_volume_overlay(self) -> None:
+        if not hasattr(self, "volume_overlay"):
+            return
+        target = self.cover if not self.cover.isHidden() else self.video_stage
+        if target.isHidden():
+            target = self.video_stage
+        geometry = target.geometry()
+        self.volume_overlay.move(
+            geometry.x() + (geometry.width() - self.volume_overlay.width()) // 2,
+            geometry.y() + (geometry.height() - self.volume_overlay.height()) // 2,
+        )
+        if self.volume_overlay.isVisible():
+            self.volume_overlay.raise_()
 
     def _toggle_volume_popup(self) -> None:
         if self.volume_popup.isVisible():
@@ -1470,6 +1509,7 @@ class PlayerWindow(QDialog):
         else:
             self._position_subtitle_overlay()
         self._position_loading_overlay()
+        self._position_volume_overlay()
 
     def _populate_playlist(self) -> None:
         self.playlist.clear()
@@ -1576,12 +1616,13 @@ class PlayerWindow(QDialog):
             )
         if self._cues:
             self.subtitle_menu.addSeparator()
-            external = self.subtitle_menu.addAction(
-                f"外挂字幕：{self._external_subtitle_name}"
+            external = SwitchMenuAction(
+                self.subtitle_menu,
+                f"外挂字幕：{self._external_subtitle_name}",
+                self._external_subtitle_enabled,
+                self._toggle_external_subtitles,
             )
-            external.setCheckable(True)
-            external.setChecked(self._external_subtitle_enabled)
-            external.triggered.connect(self._toggle_external_subtitles)
+            self.subtitle_menu.addAction(external)
             self.subtitle_menu.addSeparator()
             for label, delta in (("-0.5s", -500), ("+0.5s", 500)):
                 action = self.subtitle_menu.addAction(f"字幕延迟 {label}")
@@ -1921,6 +1962,7 @@ class PlayerWindow(QDialog):
             self._position_subtitle_overlay()
             self._position_loading_overlay()
             self._position_center_play()
+            self._position_volume_overlay()
         if event.type() == QEvent.MouseButtonDblClick and obj in (
             self.video,
             self.video_surface,
@@ -1973,9 +2015,9 @@ class PlayerWindow(QDialog):
         elif key == Qt.Key_L:
             self._seek_relative(10)
         elif key == Qt.Key_Up:
-            self.volume.setValue(min(100, self.volume.value() + 5))
+            self._adjust_volume(1)
         elif key == Qt.Key_Down:
-            self.volume.setValue(max(0, self.volume.value() - 5))
+            self._adjust_volume(-1)
         elif key == Qt.Key_M:
             self._toggle_mute()
         elif key == Qt.Key_S:

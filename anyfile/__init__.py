@@ -14,7 +14,15 @@ from flask import Flask, Response, abort, jsonify, request, send_file, send_from
 
 from .config import ASSET_DIR, KIND_LABELS, data_dir, media_root_from_env
 from .content_search import ContentSearchManager
-from .documents import DOCUMENT_EXTENSIONS, extract_document
+from .documents import (
+    DOCUMENT_EXTENSIONS,
+    TEXT_CHUNK_DEFAULT,
+    TEXT_CHUNK_MAX,
+    TEXT_EXTENSIONS,
+    extract_document,
+    read_text_chunk,
+    text_format,
+)
 from .library import Library, placeholder_svg
 from .spaces import SpaceManager
 
@@ -230,6 +238,7 @@ def create_app(root: Path | None = None) -> Flask:
             exists=library.root.is_dir(),
             data_dir=str(data_dir()),
             mcp="/mcp",
+            mcp_url=f"{request.host_url.rstrip('/')}/mcp",
         )
 
     @app.get("/api/spaces")
@@ -303,8 +312,14 @@ def create_app(root: Path | None = None) -> Flask:
         refresh = request.args.get("refresh", "").lower() in {"1", "true", "yes"}
         items = library.scan(force=refresh)
         tag_map = library.db.file_tag_map()
+        category_map = library.db.category_file_map()
+        file_categories: dict[str, list[int]] = {}
+        for category_id, file_ids in category_map.items():
+            for file_id in file_ids:
+                file_categories.setdefault(file_id, []).append(category_id)
         for item in items:
             item["tag_ids"] = tag_map.get(item["id"], [])
+            item["category_ids"] = file_categories.get(item["id"], [])
         total_size = sum(item["size"] for item in items)
         roots = library.roots_payload()
         visible_roots = [root for root in roots if not root.get("hidden")]
@@ -450,9 +465,12 @@ def create_app(root: Path | None = None) -> Flask:
         is_group = payload.get("is_group")
         if is_group is None:
             is_group = not extensions
-        library.db.add_category_node(parent_id, name, ",".join(extensions), bool(is_group))
+        category_id = library.db.add_category_node(
+            parent_id, name, ",".join(extensions), bool(is_group)
+        )
         return jsonify(
             ok=True,
+            id=category_id,
             tree=category_tree(library.db.category_nodes(), library.db.category_file_map()),
         )
 
@@ -558,8 +576,8 @@ def create_app(root: Path | None = None) -> Flask:
             group["id"] == group_id for group in library.db.tag_groups()
         ):
             return jsonify(ok=False, error="标签分组不存在"), 404
-        library.db.add_tag(name, group_id)
-        return jsonify(ok=True, **tag_payload())
+        tag_id = library.db.add_tag(name, group_id)
+        return jsonify(ok=True, id=tag_id, **tag_payload())
 
     @app.put("/api/tags/<int:tag_id>")
     def api_update_tag(tag_id: int):
@@ -917,12 +935,41 @@ def create_app(root: Path | None = None) -> Flask:
         extension = str(item.get("ext") or path.suffix.lstrip(".")).lower()
         if extension not in DOCUMENT_EXTENSIONS:
             return jsonify(ok=False, error="这种格式暂不支持在线预览，可以用默认程序打开"), 415
+        if extension in TEXT_EXTENSIONS:
+            try:
+                offset = int(request.args.get("offset") or 0)
+                limit = int(request.args.get("limit") or TEXT_CHUNK_DEFAULT)
+            except (TypeError, ValueError):
+                return jsonify(ok=False, error="offset/limit 参数无效"), 400
+            limit = max(4096, min(limit, TEXT_CHUNK_MAX))
+            try:
+                result = read_text_chunk(
+                    path,
+                    offset=offset,
+                    limit=limit,
+                    encoding=request.args.get("encoding"),
+                )
+            except ValueError as exc:
+                return jsonify(ok=False, error=str(exc)), 415
+            except OSError:
+                return jsonify(ok=False, error="无法读取文件"), 500
+            return jsonify(ok=True, **result)
         try:
             result = extract_document(path, extension)
         except (OSError, ValueError, KeyError) as exc:
             return jsonify(ok=False, error=f"无法解析文档：{exc}"), 422
         except Exception as exc:  # noqa: BLE001
             return jsonify(ok=False, error=f"文档已损坏或格式不兼容：{exc}"), 422
+        result.setdefault("eof", True)
+        result.setdefault("has_more", False)
+        result.setdefault("next_offset", None)
+        result.setdefault("offset", 0)
+        result.setdefault("encoding", None)
+        try:
+            result.setdefault("size", path.stat().st_size)
+        except OSError:
+            pass
+        result.setdefault("format", text_format(extension))
         return jsonify(ok=True, **result)
 
     @app.post("/api/open/<file_id>")

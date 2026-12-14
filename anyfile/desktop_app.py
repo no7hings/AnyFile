@@ -278,7 +278,7 @@ def show_startup_error(message: str) -> None:
         pass
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, qt_app=None, splash=None) -> int:
     parser = argparse.ArgumentParser(description="AnyFile 桌面版")
     parser.add_argument("--root", type=Path, default=None)
     parser.add_argument("--port", type=int, default=8848)
@@ -302,19 +302,20 @@ def main(argv: list[str] | None = None) -> int:
 
     explicit_root = Path(args.root).expanduser().resolve() if args.root else None
 
-    ui_scale = configured_ui_scale()
-    follow_system = configured_follow_system()
-    if "QT_SCALE_FACTOR" not in os.environ:
-        system_scale = system_scale_factor()
-        base = ui_scale / 100.0
-        factor = base if follow_system else base / system_scale
-        if abs(factor - 1.0) > 0.001:
-            os.environ["QT_SCALE_FACTOR"] = f"{factor:.4f}"
+    if qt_app is None:
+        ui_scale = configured_ui_scale()
+        follow_system = configured_follow_system()
+        if "QT_SCALE_FACTOR" not in os.environ:
+            system_scale = system_scale_factor()
+            base = ui_scale / 100.0
+            factor = base if follow_system else base / system_scale
+            if abs(factor - 1.0) > 0.001:
+                os.environ["QT_SCALE_FACTOR"] = f"{factor:.4f}"
 
-    qt_app = QApplication(sys.argv[:1])
-    qt_app.setApplicationName(APP_NAME)
-    qt_app.setApplicationDisplayName("")
-    qt_app.setStyle("Fusion")
+        qt_app = QApplication(sys.argv[:1])
+        qt_app.setApplicationName(APP_NAME)
+        qt_app.setApplicationDisplayName("")
+        qt_app.setStyle("Fusion")
 
     instance = None
     allow_multiple = bool(
@@ -324,19 +325,37 @@ def main(argv: list[str] | None = None) -> int:
         instance = DesktopInstance()
         if not instance.primary:
             # 已经有主窗口：通知它到前台，然后立即退出，避免第二个进程碰数据库。
+            if splash is not None:
+                splash.close()
             return 0
 
+    apply_theme_to_app(qt_app, configured_theme())
+    if splash is None and not args.screenshot:
+        from anyfile.desktop_splash import StartupSplash
+
+        splash = StartupSplash()
+        splash.show()
+        QApplication.processEvents()
+    if splash is not None:
+        splash.set_progress(15, "正在加载本地数据…")
+
     try:
+        if splash is not None:
+            splash.set_progress(35, "正在启动本地服务…")
         app = create_app(root=explicit_root)
     except OSError as exc:
         if instance is not None:
             instance.close()
+        if splash is not None:
+            splash.close()
         logging.getLogger("anyfile").exception("桌面版创建应用失败")
         print(f"[AnyFile] 启动失败：{exc}", file=sys.stderr)
         show_startup_error(str(exc))
         return 1
     library = app.extensions["library"]
 
+    if splash is not None:
+        splash.set_progress(50, "正在准备界面…")
     port = find_port(args.port)
     server = make_server("127.0.0.1", port, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -346,8 +365,8 @@ def main(argv: list[str] | None = None) -> int:
     logging.getLogger("anyfile").info("桌面版服务已启动：%s", base_url)
     print(f"[mcp] {base_url}/mcp", flush=True)
 
-    apply_theme_to_app(qt_app, configured_theme())
-
+    if splash is not None:
+        splash.set_progress(62, "正在创建主窗口…")
     window = AnyFileWindow(base_url, library.root)
     window.server = server
     if not args.screenshot:
@@ -373,6 +392,29 @@ def main(argv: list[str] | None = None) -> int:
         # 截图时置顶，避免被其他窗口遮挡导致抓屏失败
         window.setWindowFlag(Qt.WindowStaysOnTopHint, True)
 
+    splash_state = {"done": False}
+
+    def finish_splash(ok: bool = True) -> None:
+        if splash is None or splash_state["done"]:
+            return
+        splash_state["done"] = True
+        splash.set_progress(
+            100, "加载完成" if ok else "正在进入窗口…"
+        )
+        QTimer.singleShot(250, splash.close)
+
+    if splash is not None:
+        window._startup_splash = splash
+
+        def on_load_progress(value: int) -> None:
+            if not splash_state["done"]:
+                splash.set_progress(78 + int(value * 0.2), "正在加载界面…")
+
+        window.view.loadProgress.connect(on_load_progress)
+        window.view.loadFinished.connect(finish_splash)
+        QTimer.singleShot(20000, lambda: finish_splash(False))
+        qt_app.aboutToQuit.connect(splash.close)
+
     def activate_window() -> None:
         if window.isMinimized():
             window.showNormal()
@@ -392,6 +434,8 @@ def main(argv: list[str] | None = None) -> int:
             QTimer.singleShot(0, activate_window)
 
     window.show()
+    if splash is not None and not splash_state["done"]:
+        splash.set_progress(78, "正在加载界面…")
 
     if args.screenshot:
         target = Path(args.screenshot)

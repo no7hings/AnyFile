@@ -22,7 +22,7 @@ MCP 地址（默认端口）：
 http://127.0.0.1:8848/mcp
 ```
 
-端口被占用时 AnyFile 会换端口，以控制台输出和 `/api/health` 返回的 `mcp` 字段为准。
+端口被占用时 AnyFile 会换端口，以控制台输出、窗口标题和 `/api/health` 返回的 `mcp_url` 字段为准。
 
 > `anyfile/mcp_server.py` 仍保留协议核心（`Organizer`、工具定义、JSON-RPC 处理），但 HTTP 入口不再启动它作为独立进程；客户端也不需要再配 stdio 命令。
 
@@ -43,7 +43,28 @@ http://127.0.0.1:8848/mcp
 
 DSH 的 MCP 客户端使用 `transport: streamable-http`、`url` 和可选的 `serverName: anyfile`；`failOnStartupError` 建议设为 `false`，这样 AnyFile 没启动时不会影响 DSH 本身。
 
-启动 AnyFile 后连接 `/mcp`，无需额外操作。
+DSH Desktop 的 profile patch 文件通常是：
+
+```text
+%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml
+```
+
+在文件末尾追加：
+
+```yaml
+- insert:
+    - id: anyfile-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: anyfile
+        transport: streamable-http
+        url: http://127.0.0.1:8848/mcp
+        failOnStartupError: false
+```
+
+重启 DSH 后即可使用 `mcp__anyfile__list_files`、`mcp__anyfile__overview` 等工具。也可以把 `docs/dsh-mcp.patch.yml` 的内容直接复制过去。
+
+启动 AnyFile 后连接 `/mcp`，无需额外操作。DSH 和 AnyFile 需要运行在同一台电脑上；AnyFile 只监听 `127.0.0.1`。
 
 ## 工具
 

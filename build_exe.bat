@@ -49,6 +49,12 @@ echo [3/3] Building AnyFile.exe...
     --add-data "%CD%\templates;templates" ^
     --add-data "%CD%\static;static" ^
     --collect-all imageio_ffmpeg ^
+    --hidden-import anyfile.desktop_launcher ^
+    --hidden-import anyfile.desktop_app ^
+    --hidden-import anyfile.desktop_splash ^
+    --hidden-import anyfile.desktop_help ^
+    --hidden-import anyfile.mcp_http ^
+    --hidden-import anyfile.mcp_server ^
     --hidden-import PySide6.QtWebEngineCore ^
     --hidden-import PySide6.QtWebEngineWidgets ^
     --hidden-import PySide6.QtMultimedia ^
@@ -63,6 +69,7 @@ rem It has no _internal folder and must never be started by users.
 if exist "build\AnyFile\AnyFile.exe" del /q "build\AnyFile\AnyFile.exe" >nul 2>nul
 
 if exist "README.md" copy /y "README.md" "dist\AnyFile\README.md" >nul
+if exist "docs" xcopy /E /I /Y /Q "docs" "dist\AnyFile\docs" >nul
 
 echo.
 echo ============================================

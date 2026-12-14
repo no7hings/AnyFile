@@ -3,6 +3,56 @@
 const { createApp } = Vue;
 
 const collator = new Intl.Collator("zh-Hans-CN", { numeric: true, sensitivity: "base" });
+const RENDER_BATCH = 120;
+
+const lazyImageObserver =
+  typeof IntersectionObserver !== "undefined"
+    ? new IntersectionObserver(
+        (entries, observer) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const image = entry.target;
+            const src = image.dataset.lazySrc;
+            if (src) {
+              image.src = src;
+              image.dataset.lazyLoaded = "1";
+            }
+            observer.unobserve(image);
+          }
+        },
+        { rootMargin: "600px 0px" }
+      )
+    : null;
+
+function applyLazySrc(image, value) {
+  const next = String(value || "");
+  if (image.dataset.lazySrc === next) return;
+  image.dataset.lazySrc = next;
+  image.dataset.lazyLoaded = "0";
+  if (!next) {
+    image.removeAttribute("src");
+    if (lazyImageObserver) lazyImageObserver.unobserve(image);
+    return;
+  }
+  if (!lazyImageObserver) {
+    image.src = next;
+    image.dataset.lazyLoaded = "1";
+    return;
+  }
+  lazyImageObserver.observe(image);
+}
+
+const lazySrcDirective = {
+  mounted(el, binding) {
+    applyLazySrc(el, binding.value);
+  },
+  updated(el, binding) {
+    applyLazySrc(el, binding.value);
+  },
+  unmounted(el) {
+    if (lazyImageObserver) lazyImageObserver.unobserve(el);
+  },
+};
 
 const TABS = [
   { key: "all", label: "全部" },
@@ -73,7 +123,7 @@ function timeOnly(value) {
 
 /* -------------------------------------------------------------------- 应用 */
 
-createApp({
+const app = createApp({
   data() {
     return {
       items: [],
@@ -99,6 +149,9 @@ createApp({
       loadingElapsed: 0,
       scanFound: 0,
       scanDirs: 0,
+      scanTotal: 0,
+      scanPercent: null,
+      scanPhase: "",
       error: "",
       query: "",
       queryInput: "",
@@ -126,6 +179,7 @@ createApp({
       doubleClickDefault: false,
       rememberPlayback: true,
       rememberView: true,
+      ignoreClassified: false,
       savedPage: 1,
       savedScrollY: 0,
       sortOptions: [
@@ -146,6 +200,7 @@ createApp({
       uiReady: false,
       uiTimer: null,
       contentRevision: 0,
+      renderLimit: RENDER_BATCH,
       categoryRevision: "",
       tagRevision: "",
       _revisionTimer: null,
@@ -175,6 +230,12 @@ createApp({
       textTruncated: false,
       textFormat: "",
       textMeta: {},
+      textHasMore: false,
+      textNextOffset: 0,
+      textEncoding: "",
+      textLoadingMore: false,
+      textLoadedBytes: 0,
+      textMoreError: "",
       textRequestId: 0,
       toast: "",
       toastTimer: null,
@@ -233,8 +294,46 @@ createApp({
       return entries;
     },
 
+    renderedEntries() {
+      return this.renderEntries.slice(0, this.renderLimit);
+    },
+
+    renderHasMore() {
+      return (
+        !this.loading &&
+        this.renderedEntries.length < this.renderEntries.length
+      );
+    },
+
+    renderKey() {
+      return [
+        this.mode,
+        this.tagFilters.join(","),
+        this.query,
+        this.sort,
+        this.groupBy,
+        this.page,
+        this.pageSize,
+        this.viewMode,
+        this.ignoreClassified,
+        this.items.length,
+      ].join("|");
+    },
+
+    ignoreApplied() {
+      return (
+        this.ignoreClassified &&
+        !this.mode.startsWith("custom") &&
+        !this.mode.startsWith("tag:")
+      );
+    },
+
     counts() {
-      const result = { all: this.items.length };
+      const result = {
+        all: this.ignoreClassified
+          ? this.items.filter((item) => !this.isClassified(item)).length
+          : this.items.length,
+      };
       for (const category of this.basicCategories) {
         result[category.key] = 0;
       }
@@ -248,10 +347,12 @@ createApp({
         result[`tag:${tag.id}`] = 0;
       }
       for (const item of this.items) {
-        const key = item.category && result[item.category] !== undefined
-          ? item.category
-          : kindBucket(item.kind);
-        result[key] = (result[key] || 0) + 1;
+        if (!this.ignoreClassified || !this.isClassified(item)) {
+          const key = item.category && result[item.category] !== undefined
+            ? item.category
+            : kindBucket(item.kind);
+          result[key] = (result[key] || 0) + 1;
+        }
         for (const category of this.customCategories) {
           if (
             (category.extensions.length && category.extensions.includes(item.ext)) ||
@@ -335,6 +436,12 @@ createApp({
     },
 
     loadingText() {
+      if (this.scanPhase === "counting") {
+        return "正在统计文件数量…";
+      }
+      if (this.scanTotal > 0) {
+        return `正在扫描文件 ${this.scanFound} / ${this.scanTotal}`;
+      }
       if (this.scanFound > 0) {
         return `正在扫描，已发现 ${this.scanFound} 个文件`;
       }
@@ -342,6 +449,13 @@ createApp({
         return "文件较多，正在并行扫描，请稍候…";
       }
       return "正在扫描资源目录…";
+    },
+
+    loadingPercent() {
+      if (this.scanPhase === "counting") return null;
+      const value = Number(this.scanPercent);
+      if (!Number.isFinite(value)) return null;
+      return Math.max(0, Math.min(99, Math.round(value)));
     },
 
     pageCount() {
@@ -363,6 +477,19 @@ createApp({
       return fmtSize(this.items.reduce((sum, item) => sum + (Number(item.size) || 0), 0));
     },
 
+    displayTotal() {
+      return this.ignoreApplied ? this.filteredCount : this.items.length;
+    },
+
+    displayTotalSizeText() {
+      if (!this.ignoreApplied) {
+        return this.totalSizeText;
+      }
+      return fmtSize(
+        this.filtered.reduce((sum, item) => sum + (Number(item.size) || 0), 0)
+      );
+    },
+
     playerIndex() {
       if (!this.current) return -1;
       return this.pagedVisible.findIndex((item) => item.id === this.current.id);
@@ -370,6 +497,14 @@ createApp({
 
     tourSteps() {
       const steps = [
+        {
+          selector: null,
+          centered: true,
+          title: "分类与标签",
+          text:
+            "左侧“分类”和“标签”面板只修改 AnyFile 的索引和归档关系，不会移动、重命名或删除磁盘文件。" +
+            "右键文件可以新建分类/标签并直接添加；删除分类或标签只解除关联。分类还可以绑定扩展名自动匹配。",
+        },
         {
           selector: ".search",
           title: "搜索文件",
@@ -422,6 +557,7 @@ createApp({
       ];
       if (!this.tourOpen) return steps;
       return steps.filter((step) => {
+        if (step.centered) return true;
         const element = document.querySelector(step.selector);
         if (!element) return false;
         const rect = element.getBoundingClientRect();
@@ -494,6 +630,12 @@ createApp({
     rememberView() {
       this.scheduleSaveUiState();
     },
+    ignoreClassified() {
+      this.page = 1;
+      this.pruneSelection();
+      this.publishState();
+      this.scheduleSaveUiState();
+    },
     page() {
       this.scheduleSaveUiState();
     },
@@ -506,8 +648,27 @@ createApp({
     window.addEventListener("pagehide", this.flushUiState);
     this._scrollArea = document.querySelector(".content");
     if (this._scrollArea) {
-      this._scrollArea.addEventListener("scroll", this.scheduleSaveUiState, { passive: true });
+      this._scrollArea.addEventListener("scroll", this.onContentScroll, { passive: true });
     }
+    this._renderObserver =
+      window.IntersectionObserver && this._scrollArea
+        ? new IntersectionObserver(
+            (entries) => {
+              if (entries.some((entry) => entry.isIntersecting)) {
+                this.loadMoreRendered();
+              }
+            },
+            { root: this._scrollArea, rootMargin: "600px 0px" }
+          )
+        : null;
+    this._unwatchRenderKey = this.$watch("renderKey", () => {
+      this.renderLimit = RENDER_BATCH;
+      this.$nextTick(this.observeRenderSentinel);
+    });
+    this._unwatchRenderMore = this.$watch("renderHasMore", () => {
+      this.$nextTick(this.observeRenderSentinel);
+    });
+    this.$nextTick(this.observeRenderSentinel);
     document.addEventListener("pointerdown", this.onDocumentPointerDown, true);
     document.addEventListener("click", this.onDocumentClick);
     window.addEventListener("resize", this.updateToolbarOverflow);
@@ -543,6 +704,7 @@ createApp({
       close: () => this.close(),
       setMuted: (value) => this.setMuted(value),
       setTheme: (theme) => this.setTheme(theme),
+      setIgnoreClassified: (value) => this.setIgnoreClassified(value),
       startTour: () => this.startTour(),
       selectOnly: (id) => {
         const item = this.items.find((entry) => entry.id === id);
@@ -649,8 +811,20 @@ createApp({
       this._toolbarObserver = null;
     }
     if (this._scrollArea) {
-      this._scrollArea.removeEventListener("scroll", this.scheduleSaveUiState);
+      this._scrollArea.removeEventListener("scroll", this.onContentScroll);
       this._scrollArea = null;
+    }
+    if (this._renderObserver) {
+      this._renderObserver.disconnect();
+      this._renderObserver = null;
+    }
+    if (this._unwatchRenderKey) {
+      this._unwatchRenderKey();
+      this._unwatchRenderKey = null;
+    }
+    if (this._unwatchRenderMore) {
+      this._unwatchRenderMore();
+      this._unwatchRenderMore = null;
     }
     document.removeEventListener("pointerdown", this.onDocumentPointerDown, true);
     document.removeEventListener("click", this.onDocumentClick);
@@ -827,6 +1001,9 @@ createApp({
         if (typeof state.rememberPlayback === "boolean") {
           this.rememberPlayback = state.rememberPlayback;
         }
+        if (typeof state.ignoreClassified === "boolean") {
+          this.ignoreClassified = state.ignoreClassified;
+        }
         if (state.pageSize === "all") {
           this.pageSize = "all";
         } else {
@@ -874,6 +1051,33 @@ createApp({
       this.uiTimer = setTimeout(() => this.saveUiState(), 350);
     },
 
+    onContentScroll(event) {
+      this.scheduleSaveUiState();
+      const target = event.currentTarget;
+      if (!target) return;
+      if (target.scrollTop + target.clientHeight >= target.scrollHeight - 700) {
+        this.loadMoreRendered();
+      }
+    },
+
+    loadMoreRendered() {
+      if (this.loading || !this.renderHasMore) return;
+      this.renderLimit = Math.min(
+        this.renderEntries.length,
+        this.renderLimit + RENDER_BATCH
+      );
+      this.$nextTick(this.observeRenderSentinel);
+    },
+
+    observeRenderSentinel() {
+      if (!this._renderObserver) return;
+      this._renderObserver.disconnect();
+      const sentinel = this.$refs.renderSentinel;
+      if (sentinel && this.renderHasMore) {
+        this._renderObserver.observe(sentinel);
+      }
+    },
+
     flushUiState() {
       clearTimeout(this.uiTimer);
       this.saveUiState();
@@ -890,6 +1094,7 @@ createApp({
         doubleClickDefault: this.doubleClickDefault,
         rememberPlayback: this.rememberPlayback,
         rememberView: this.rememberView,
+        ignoreClassified: this.ignoreClassified,
         pageSize: this.pageSize,
         tagFilters: this.tagFilters,
       };
@@ -918,6 +1123,9 @@ createApp({
       this.loadingElapsed = 0;
       this.scanFound = 0;
       this.scanDirs = 0;
+      this.scanTotal = 0;
+      this.scanPercent = null;
+      this.scanPhase = "counting";
       this._loadingTimer = window.setInterval(() => {
         this.loadingElapsed = Math.max(
           0,
@@ -948,6 +1156,11 @@ createApp({
         const data = await response.json();
         this.scanFound = Number(data.files) || 0;
         this.scanDirs = Number(data.dirs) || 0;
+        this.scanTotal = Number(data.total_files) || 0;
+        this.scanPercent = Number.isFinite(Number(data.percent))
+          ? Number(data.percent)
+          : null;
+        this.scanPhase = String(data.phase || "");
       } catch {
         /* 扫描状态不可用时保持动画 */
       }
@@ -1326,10 +1539,6 @@ createApp({
           : null;
       this.publishState();
       this.scheduleSaveUiState();
-      if (item.kind === "image" && item.preview) {
-        // 单击选中时预热预览图，双击进入查看器时可直接用缩放后的缓存
-        fetch(item.preview, { cache: "no-store" }).catch(() => {});
-      }
     },
 
     selectAll() {
@@ -1647,6 +1856,12 @@ createApp({
       this.textTruncated = false;
       this.textFormat = "";
       this.textMeta = {};
+      this.textHasMore = false;
+      this.textNextOffset = 0;
+      this.textEncoding = "";
+      this.textLoadingMore = false;
+      this.textLoadedBytes = 0;
+      this.textMoreError = "";
       try {
         const response = await fetch(`/api/document/${item.id}`, { cache: "no-store" });
         const data = await response.json();
@@ -1658,6 +1873,10 @@ createApp({
           this.textTruncated = !!data.truncated;
           this.textFormat = data.format || "";
           this.textMeta = data.meta || {};
+          this.textHasMore = data.has_more === true;
+          this.textNextOffset = Number(data.next_offset) || 0;
+          this.textEncoding = String(data.encoding || "");
+          this.textLoadedBytes = this.textNextOffset;
         }
       } catch {
         if (requestId === this.textRequestId) {
@@ -1670,12 +1889,59 @@ createApp({
       }
     },
 
+    async loadMoreText() {
+      if (this.textLoadingMore || !this.textHasMore || !this.current) return;
+      const itemId = this.current.id;
+      const requestId = this.textRequestId;
+      this.textLoadingMore = true;
+      this.textMoreError = "";
+      try {
+        const query =
+          `?offset=${encodeURIComponent(this.textNextOffset)}` +
+          `&encoding=${encodeURIComponent(this.textEncoding)}`;
+        const response = await fetch(`/api/document/${itemId}${query}`, {
+          cache: "no-store",
+        });
+        const data = await response.json();
+        if (requestId !== this.textRequestId || this.current?.id !== itemId) return;
+        if (!response.ok || !data.ok) {
+          this.textMoreError = data.error || "加载更多失败";
+          return;
+        }
+        this.textContent += data.text || "";
+        this.textHasMore = data.has_more === true;
+        this.textNextOffset = Number(data.next_offset) || 0;
+        this.textEncoding = String(data.encoding || this.textEncoding);
+        this.textLoadedBytes = this.textNextOffset;
+      } catch {
+        if (requestId === this.textRequestId) {
+          this.textMoreError = "加载更多失败，服务可能已停止";
+        }
+      } finally {
+        if (requestId === this.textRequestId) {
+          this.textLoadingMore = false;
+        }
+      }
+    },
+
+    onTextViewerScroll(event) {
+      const target = event.target;
+      if (!target || !this.textHasMore || this.textLoadingMore || this.textMoreError) return;
+      if (target.scrollTop + target.clientHeight >= target.scrollHeight - 160) {
+        this.loadMoreText();
+      }
+    },
+
     toggleMute() {
       this.muted = !this.muted;
     },
 
     setMuted(value) {
       this.muted = !!value;
+    },
+
+    setIgnoreClassified(value) {
+      this.ignoreClassified = !!value;
     },
 
     setTheme(theme) {
@@ -1830,6 +2096,9 @@ createApp({
     },
 
     matchesCategoryMode(item, mode) {
+      if (this.ignoreApplied && this.isClassified(item)) {
+        return false;
+      }
       if (mode.startsWith("tag:")) {
         const tagId = Number(mode.slice(4));
         return (item.tag_ids || []).includes(tagId);
@@ -1857,9 +2126,20 @@ createApp({
         );
       }
       if (mode === "all") {
-        return true;
+        return !(this.ignoreClassified && this.isClassified(item));
       }
       return kindBucket(item.kind) === mode;
+    },
+
+    isClassified(item) {
+      if ((item.category_ids || []).length) return true;
+      return this.customCategories.some((category) => {
+        if (category.isGroup) return false;
+        return (
+          (category.extensions.length && category.extensions.includes(item.ext)) ||
+          category.fileIds.includes(item.id)
+        );
+      });
     },
 
     matchesQuery(item) {
@@ -2244,13 +2524,14 @@ createApp({
         return;
       }
       let index = this.tourIndex;
-      const usable = (selector) => {
-        const element = document.querySelector(selector);
+      const usable = (step) => {
+        if (step.centered) return true;
+        const element = document.querySelector(step.selector);
         if (!element) return false;
         const rect = element.getBoundingClientRect();
         return rect.width > 0 && rect.height > 0;
       };
-      while (index < steps.length && !usable(steps[index].selector)) {
+      while (index < steps.length && !usable(steps[index])) {
         index += 1;
       }
       if (index >= steps.length) {
@@ -2261,6 +2542,11 @@ createApp({
       this.tourReady = false;
       this._tourFocusPending = true;
       const step = steps[index];
+      if (step.centered) {
+        this._tourFocusPending = true;
+        this.measureTourStep(step);
+        return;
+      }
       const target = document.querySelector(step.selector);
       if (!target) {
         this.tourIndex += 1;
@@ -2283,6 +2569,35 @@ createApp({
 
     measureTourStep(step) {
       if (!this.tourOpen) return;
+      if (step.centered) {
+        this.tourSpotStyle = { display: "none" };
+        this.tourStep = step;
+        this.tourReady = false;
+        this.$nextTick(() => {
+          const card = this.$refs.tourCard;
+          const cardWidth = card ? card.offsetWidth : 340;
+          const cardHeight = card ? card.offsetHeight : 190;
+          const margin = 12;
+          const maxLeft = Math.max(margin, window.innerWidth - cardWidth - margin);
+          const maxTop = Math.max(margin, window.innerHeight - cardHeight - margin);
+          const left = Math.min(maxLeft, Math.max(margin, (window.innerWidth - cardWidth) / 2));
+          const top = Math.min(maxTop, Math.max(margin, (window.innerHeight - cardHeight) / 2));
+          this.tourCardStyle = {
+            left: `${Math.round(left)}px`,
+            top: `${Math.round(top)}px`,
+          };
+          this.$nextTick(() => {
+            this.tourReady = true;
+            if (this._tourFocusPending) {
+              this._tourFocusPending = false;
+              this.$nextTick(() => {
+                this.$refs.tourCard?.focus({ preventScroll: true });
+              });
+            }
+          });
+        });
+        return;
+      }
       const target = document.querySelector(step.selector);
       if (!target) return;
       const rect = target.getBoundingClientRect();
@@ -2515,8 +2830,8 @@ createApp({
         ready: !this.loading,
         mode: this.mode,
         counts: { ...this.counts },
-        total: this.items.length,
-        totalSizeText: this.totalSizeText,
+        total: this.displayTotal,
+        totalSizeText: this.displayTotalSizeText,
         root: this.roots[0]?.path || this.library.root,
         muted: this.muted,
         viewMode: this.viewMode,
@@ -2526,6 +2841,7 @@ createApp({
         spaceId: this.activeSpaceId,
         spaceName: this.activeSpaceName,
         rememberPlayback: this.rememberPlayback,
+        ignoreClassified: this.ignoreClassified,
         tagFilters: this.tagFilters,
         roots: this.roots.map((root) => ({ id: root.id, path: root.path, name: root.name, exists: root.exists })),
         selected,
@@ -2573,4 +2889,6 @@ createApp({
       return folder || "根目录";
     },
   },
-}).mount("#app");
+});
+app.directive("lazy-src", lazySrcDirective);
+app.mount("#app");

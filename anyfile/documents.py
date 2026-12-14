@@ -8,6 +8,10 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 MAX_TEXT = 2 * 1024 * 1024
+TEXT_CHUNK_DEFAULT = 128 * 1024
+TEXT_CHUNK_MAX = 512 * 1024
+TEXT_LINE_EXTENSION = 1024 * 1024
+TEXT_ENCODINGS = ("utf-8-sig", "utf-8", "gb18030", "big5", "latin-1")
 MAX_ROWS = 2000
 MAX_COLUMNS = 60
 MAX_ZIP_ENTRY = 16 * 1024 * 1024
@@ -46,12 +50,86 @@ def _safe_read(archive: zipfile.ZipFile, name: str, budget: list[int]) -> bytes:
 
 
 def _decode_text(raw: bytes) -> str:
-    for encoding in ("utf-8-sig", "utf-8", "gb18030", "big5", "latin-1"):
+    for encoding in TEXT_ENCODINGS:
         try:
             return raw.decode(encoding)
         except UnicodeDecodeError:
             continue
     return raw.decode("utf-8", errors="replace")
+
+
+def _detect_text_encoding(raw: bytes) -> str:
+    for encoding in TEXT_ENCODINGS:
+        try:
+            raw.decode(encoding)
+            return encoding
+        except UnicodeDecodeError:
+            continue
+    return "utf-8"
+
+
+def text_format(extension: str) -> str:
+    return {
+        "md": "markdown",
+        "markdown": "markdown",
+        "csv": "csv",
+        "tsv": "csv",
+        "json": "code",
+    }.get(extension.lower().lstrip("."), "text")
+
+
+def read_text_chunk(
+    path: Path,
+    offset: int = 0,
+    limit: int = TEXT_CHUNK_DEFAULT,
+    encoding: str | None = None,
+) -> dict:
+    """读取文本文件的一段，按行边界结束，避免把超大文件一次读进内存。"""
+    size = path.stat().st_size
+    offset = max(0, min(int(offset or 0), size))
+    limit = max(4096, min(int(limit or TEXT_CHUNK_DEFAULT), TEXT_CHUNK_MAX))
+    with path.open("rb") as handle:
+        handle.seek(offset)
+        raw = handle.read(limit)
+        if offset + len(raw) < size:
+            extra = bytearray()
+            while len(extra) < TEXT_LINE_EXTENSION:
+                more = handle.read(4096)
+                if not more:
+                    break
+                extra.extend(more)
+                if b"\n" in more:
+                    break
+            raw += bytes(extra)
+            newline = raw.rfind(b"\n")
+            if newline >= 0:
+                raw = raw[: newline + 1]
+    if offset == 0:
+        if b"\x00" in raw[:4096]:
+            raise ValueError("文件包含二进制内容，不能按文本预览")
+        chosen = _detect_text_encoding(raw)
+    elif encoding in TEXT_ENCODINGS:
+        chosen = encoding
+    else:
+        chosen = _detect_text_encoding(raw)
+    try:
+        text = raw.decode(chosen)
+    except UnicodeDecodeError:
+        text = raw.decode(chosen, errors="replace")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    next_offset = offset + len(raw)
+    return {
+        "text": text,
+        "truncated": False,
+        "offset": offset,
+        "next_offset": next_offset,
+        "eof": next_offset >= size,
+        "has_more": next_offset < size,
+        "size": size,
+        "encoding": chosen,
+        "format": text_format(path.suffix),
+        "meta": {"bytes": size},
+    }
 
 
 def _read_text(path: Path) -> dict:

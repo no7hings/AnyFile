@@ -196,6 +196,7 @@ QWidget#playerLoading { background: rgba(0,0,0,0.55); }
 QWidget#playerLoadingPanel { background: #262626; border: 1px solid #3a3a3a; border-radius: 8px; }
 QLabel#playerLoadingText { color: #d2d2d6; font-size: 12px; }
 QLabel#playerSubtitle { color: #ffffff; font-size: 18px; background: rgba(0,0,0,0.62); padding: 4px 10px; border-radius: 4px; }
+QLabel#playerVolumeOverlay { color: #f2f2f3; font-size: 20px; font-weight: 600; background: rgba(15, 12, 20, 0.78); border: 1px solid rgba(184, 169, 221, 0.45); border-radius: 12px; }
 QLabel#playerCover { color: #b8a9dd; font-size: 20px; background: #141414; padding: 24px; }
 QPushButton#playerPlay { background: #b8a9dd; border: none; border-radius: 20px; padding: 0; }
 QPushButton#playerPlay:hover { background: #c7bbe5; }
@@ -251,6 +252,7 @@ QSS_LIGHT_MAP = {
     "#4a415f": "#c4b6df",
     "#3f3f3f": "#dcdce4",
     "#3a3150": "#e6e0f4",
+    "#343434": "#d9d9e2",
     "#3a3a3a": "#d9d9e2",
     "#333333": "#d1d1da",
     "#2f2f2f": "#dcdce4",
@@ -271,6 +273,12 @@ QSS_LIGHT_MAP = {
     "#a895d2": "#5f4a8c",
     "#8f7fb5": "#6a559e",
     "#ffd3a3": "#9a5b16",
+    "#ffc9d2": "#b42335",
+    "#d8d8de": "#4d4d56",
+    "#9a9aa2": "#6b6b74",
+    "#140d20": "#ffffff",
+    "#241d31": "#e6e0f4",
+    "#505050": "#c4c4d0",
 }
 
 def themed_qss(base: str, theme: str) -> str:
@@ -278,8 +286,17 @@ def themed_qss(base: str, theme: str) -> str:
     text = base.replace("__CHEVRON__", icon_path)
     if theme != "light":
         return text
-    for old, new in sorted(QSS_LIGHT_MAP.items(), key=lambda item: -len(item[0])):
-        text = text.replace(old, new)
+    color_pattern = re.compile(
+        "|".join(
+            f"{re.escape(key)}(?![0-9a-fA-F])"
+            for key in sorted(QSS_LIGHT_MAP, key=len, reverse=True)
+        ),
+        re.IGNORECASE,
+    )
+    text = color_pattern.sub(
+        lambda match: QSS_LIGHT_MAP.get(match.group(0).lower(), match.group(0)),
+        text,
+    )
     text = re.sub(r"rgba\(255,\s*255,\s*255,\s*([0-9.]+)\)", r"rgba(0,0,0,\1)", text)
     text = text.replace("rgba(184,169,221,", "rgba(138,118,189,")
     text = text.replace("rgba(184, 169, 221,", "rgba(138, 118, 189,")
@@ -287,12 +304,12 @@ def themed_qss(base: str, theme: str) -> str:
     text += "\nQLabel#playerSubtitle { color: #ffffff; }\n"
     text += """
 QToolButton#tagChip { background: #ffffff; border-color: #d9d9e2; color: #4d4d56; }
-QToolButton#tagChip:hover { border-color: #b8a9dd; color: #26262c; }
-QToolButton#tagChip:checked { background: #eee8f8; border-color: #b8a9dd; color: #6f5a9e; }
+QToolButton#tagChip:hover { border-color: #8a76bd; color: #26262c; }
+QToolButton#tagChip:checked { background: #eee8f8; border-color: #8a76bd; color: #6f5a9e; }
 QToolButton#tagChip[empty="true"] { color: #696973; border-color: #d9d9e2; }
 QToolButton#tagGroupHeader { color: #77707f; }
 QToolButton#tagGroupHeader:hover { color: #26262c; background: rgba(109,90,156,0.08); }
-QToolButton#tagGroupHeader[dragActive="true"] { color: #6d5a9c; background: rgba(109,90,156,0.12); border: 1px dashed #b8a9dd; }
+QToolButton#tagGroupHeader[dragActive="true"] { color: #6d5a9c; background: rgba(109,90,156,0.12); border: 1px dashed #8a76bd; }
 QLabel#detailName { color: #26262c; }
 """
     return text
@@ -308,6 +325,8 @@ def theme_palette(theme: str) -> QPalette:
         palette.setColor(QPalette.ButtonText, QColor("#26262c"))
         palette.setColor(QPalette.Highlight, QColor("#6a559e"))
         palette.setColor(QPalette.HighlightedText, QColor("#ffffff"))
+        palette.setColor(QPalette.Link, QColor("#6a559e"))
+        palette.setColor(QPalette.LinkVisited, QColor("#6a559e"))
         palette.setColor(QPalette.ToolTipBase, QColor("#ffffff"))
         palette.setColor(QPalette.ToolTipText, QColor("#26262c"))
         palette.setColor(QPalette.PlaceholderText, QColor("#8b8b94"))
@@ -320,6 +339,8 @@ def theme_palette(theme: str) -> QPalette:
         palette.setColor(QPalette.ButtonText, QColor("#d2d2d6"))
         palette.setColor(QPalette.Highlight, QColor("#9783c6"))
         palette.setColor(QPalette.HighlightedText, QColor("#ffffff"))
+        palette.setColor(QPalette.Link, QColor("#b8a9dd"))
+        palette.setColor(QPalette.LinkVisited, QColor("#b8a9dd"))
         palette.setColor(QPalette.ToolTipBase, QColor("#2a2a2a"))
         palette.setColor(QPalette.ToolTipText, QColor("#f2f2f3"))
         palette.setColor(QPalette.PlaceholderText, QColor("#8a8a90"))

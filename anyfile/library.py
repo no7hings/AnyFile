@@ -578,7 +578,25 @@ class Library:
 
     def scan_progress(self) -> dict:
         with self._progress_lock:
-            return dict(self._scan_progress)
+            progress = dict(self._scan_progress)
+        if not progress.get("active"):
+            progress["percent"] = 100 if progress.get("finished") else 0
+            return progress
+        if progress.get("phase") == "counting":
+            progress["percent"] = 0
+            return progress
+        total_files = int(progress.get("total_files") or 0)
+        done_files = int(progress.get("files") or 0)
+        if total_files > 0:
+            progress["percent"] = max(0, min(99, int(done_files * 100 / total_files)))
+            return progress
+        total_dirs = int(progress.get("total_dirs") or 0)
+        done_dirs = int(progress.get("dirs") or 0)
+        if total_dirs > 0:
+            progress["percent"] = max(0, min(99, int(done_dirs * 100 / total_dirs)))
+        else:
+            progress["percent"] = 0
+        return progress
 
     def _progress_update(self, *, dirs: int = 0, files: int = 0) -> None:
         with self._progress_lock:
@@ -604,6 +622,10 @@ class Library:
                     "active": True,
                     "files": 0,
                     "dirs": 0,
+                    "total_files": 0,
+                    "total_dirs": 0,
+                    "phase": "counting",
+                    "percent": 0,
                     "started": time.time(),
                     "finished": 0.0,
                 }
@@ -612,12 +634,24 @@ class Library:
             finally:
                 with self._progress_lock:
                     self._scan_progress["active"] = False
+                    self._scan_progress["phase"] = "done"
+                    self._scan_progress["percent"] = 100
                     self._scan_progress["finished"] = time.time()
 
     def _scan_locked(self, force: bool) -> list[dict]:
             if force:
                 self._roots = self.db.root_paths() or self._roots
-            items = self._walk()
+            with self._progress_lock:
+                self._scan_progress["phase"] = "counting"
+            root_filters = self._root_filters()
+            total_files, total_dirs = self._count_scan_targets(root_filters)
+            with self._progress_lock:
+                self._scan_progress["total_files"] = total_files
+                self._scan_progress["total_dirs"] = total_dirs
+                self._scan_progress["phase"] = "scanning"
+            items = self._walk(root_filters=root_filters)
+            with self._progress_lock:
+                self._scan_progress["phase"] = "saving"
             items = self._dedupe_items(items)
             # 先取旧索引快照，再同步：新文件不会带着空元数据被误判为“已缓存”
             cached_map = self.db.meta_map()
@@ -637,7 +671,82 @@ class Library:
             self.db.bump_revision()
             return list(items)
 
-    def _walk(self) -> list[dict]:
+    def _root_filters(self) -> dict[str, set[str]]:
+        filters: dict[str, set[str]] = {}
+        for row in self.db.roots():
+            normalized = self.normalize_root_filter(row.get("filter"))
+            extensions = set(normalized.get("include_ext") or [])
+            if extensions:
+                filters[str(row["path"])] = extensions
+        return filters
+
+    def _count_scan_targets(
+        self, root_filters: dict[str, set[str]]
+    ) -> tuple[int, int]:
+        """统计本轮扫描目标数；只做目录枚举，用于进度条。"""
+        seen_dirs: set[str] = set()
+        seen_files: set[str] = set()
+        total_files = 0
+        total_dirs = 0
+        for root_str in self.db.root_paths(include_hidden=False):
+            root_path = Path(root_str)
+            if not root_path.is_dir():
+                continue
+            try:
+                root_key = str(root_path.resolve()).lower()
+            except OSError:
+                root_key = str(root_path).lower()
+            if root_key in seen_dirs:
+                continue
+            seen_dirs.add(root_key)
+            stack: list[tuple[str, Path]] = [(root_str, root_path)]
+            while stack:
+                current_root, directory = stack.pop()
+                total_dirs += 1
+                try:
+                    entries = list(os.scandir(directory))
+                except OSError:
+                    continue
+                allowed_ext = root_filters.get(current_root)
+                for entry in entries:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            child = Path(entry.path)
+                            if not self._enter_dir(child):
+                                continue
+                            try:
+                                key = str(child.resolve()).lower()
+                            except OSError:
+                                continue
+                            if key in seen_dirs:
+                                continue
+                            seen_dirs.add(key)
+                            stack.append((current_root, child))
+                        elif entry.is_file(follow_symlinks=True):
+                            if self._skip_file(entry.name):
+                                continue
+                            if (
+                                allowed_ext
+                                and extension_of(entry.name).lstrip(".")
+                                not in allowed_ext
+                            ):
+                                continue
+                            file_path = Path(entry.path)
+                            try:
+                                file_key = str(file_path.resolve()).lower()
+                            except OSError:
+                                continue
+                            if file_key in seen_files:
+                                continue
+                            seen_files.add(file_key)
+                            total_files += 1
+                    except OSError:
+                        continue
+        return total_files, total_dirs
+
+    def _walk(
+        self, root_filters: dict[str, set[str]] | None = None
+    ) -> list[dict]:
         items: list[dict] = []
         seen_files: set[str] = set()
         seen_dirs: set[str] = set()
@@ -766,12 +875,8 @@ class Library:
                             if pending[0] == 0:
                                 condition.notify_all()
 
-        root_filters: dict[str, set[str]] = {}
-        for row in self.db.roots():
-            normalized = self.normalize_root_filter(row.get("filter"))
-            extensions = set(normalized.get("include_ext") or [])
-            if extensions:
-                root_filters[str(row["path"])] = extensions
+        if root_filters is None:
+            root_filters = self._root_filters()
 
         worker_count = max(4, min(16, (os.cpu_count() or 4) * 2))
         threads = [threading.Thread(target=worker, daemon=True) for _ in range(worker_count)]

@@ -172,6 +172,11 @@
           <span class="switch-track"></span>
         </label>
         <button class="more-action" type="button" @click="openSettingsFromMore">资源目录设置</button>
+        <label class="more-toggle" title="在“全部”和视频、图片等基础分类视图中隐藏已被自定义分类（手动或扩展名规则）匹配的文件">
+          <span>忽略已分类</span>
+          <input type="checkbox" v-model="ignoreClassified">
+          <span class="switch-track"></span>
+        </label>
         <div class="more-divider"></div>
         <label class="more-toggle">
           <span>记住上次播放</span>
@@ -199,8 +204,16 @@
     <div class="load-track" v-if="loading" aria-hidden="true"><span></span></div>
     <div class="load-hint" v-if="loading" role="status" aria-live="polite">
       <span class="loader-ring" aria-hidden="true"></span>
-      <span>{{ loadingText }}</span>
-      <span class="load-elapsed" v-if="loadingElapsed >= 1">{{ Math.floor(loadingElapsed) }}s</span>
+      <div class="load-hint-body">
+        <div class="load-hint-row">
+          <span class="load-hint-text">{{ loadingText }}</span>
+          <span class="load-percent" v-if="loadingPercent !== null">{{ loadingPercent }}%</span>
+          <span class="load-elapsed" v-if="loadingElapsed >= 1">{{ Math.floor(loadingElapsed) }}s</span>
+        </div>
+        <div class="load-progress" :class="{ indeterminate: loadingPercent === null }" aria-hidden="true">
+          <span v-if="loadingPercent !== null" :style="{ width: loadingPercent + '%' }"></span>
+        </div>
+      </div>
     </div>
     <p class="error-banner" v-if="error">
       <svg class="icon"><use href="#i-x"></use></svg>
@@ -209,7 +222,7 @@
     </p>
 
     <div class="grid" :style="{ '--tile': density + 'px' }" v-if="viewMode === 'grid' && !error && (loading ? true : visible.length > 0)">
-      <template v-for="entry in renderEntries" :key="entry.key">
+      <template v-for="entry in renderedEntries" :key="entry.key">
         <div v-if="entry.type === 'header'" class="group-head">
           <span>{{ entry.label }}</span>
           <span class="group-count">{{ entry.count }} 个</span>
@@ -243,10 +256,11 @@
             <template v-if="entry.item.thumb">
               <img
                 v-if="!entry.item.thumbFailed"
-                :src="entry.item.thumb"
+                v-lazy-src="entry.item.thumb"
                 :alt="entry.item.name"
                 draggable="false"
                 loading="lazy"
+                fetchpriority="low"
                 decoding="async"
                 :class="{ loaded: entry.item.thumbLoaded }"
                 @load="entry.item.thumbLoaded = true"
@@ -268,7 +282,7 @@
 
             <span class="hover-action" v-if="entry.item.kind === 'video'">
               <button
-                class="play-hit"
+                class="play-hit play-button"
                 type="button"
                 :aria-label="'播放 ' + entry.item.name"
                 @click.stop="open(entry.item)"
@@ -309,7 +323,7 @@
       </template>
 
       <template v-else>
-        <template v-for="entry in renderEntries" :key="entry.key">
+        <template v-for="entry in renderedEntries" :key="entry.key">
           <div v-if="entry.type === 'header'" class="group-head list-group-head">
             <span>{{ entry.label }}</span>
             <span class="group-count">{{ entry.count }} 个</span>
@@ -334,10 +348,11 @@
           <div class="list-thumb">
             <img
               v-if="entry.item.thumb && !entry.item.thumbFailed"
-              :src="entry.item.thumb"
+              v-lazy-src="entry.item.thumb"
               :alt="entry.item.name"
               draggable="false"
               loading="lazy"
+              fetchpriority="low"
               decoding="async"
               :class="{ loaded: entry.item.thumbLoaded }"
               @load="entry.item.thumbLoaded = true"
@@ -349,7 +364,7 @@
             <span class="list-badge" v-if="entry.item.duration && entry.item.kind !== 'image'">{{ fmtDuration(entry.item.duration) }}</span>
             <button
               v-if="entry.item.kind === 'video'"
-              class="list-play-hit"
+              class="list-play-hit play-button"
               type="button"
               :aria-label="'播放 ' + entry.item.name"
               @click.stop="open(entry.item)"
@@ -395,6 +410,10 @@
         <h2>这里还没有文件</h2>
         <p>把任意类型的文件放进资源目录后点击刷新。会递归扫描所有子文件夹，视频、图片、音频、文档、压缩包、代码都会自动分类。</p>
       </template>
+      <template v-else-if="ignoreApplied && !query">
+        <h2>已分类文件都隐藏了</h2>
+        <p>“全部”和基础分类视图开启了“忽略已分类”，可以在“更多”菜单或分类菜单关闭它。</p>
+      </template>
       <template v-else-if="mode !== 'all'">
         <h2>当前分类下没有文件</h2>
         <p>试试切换其他分类，或者换个搜索关键词。</p>
@@ -405,12 +424,14 @@
       </template>
       <button class="btn primary" type="button" @click="visibleRoots.length ? load(true) : openSettings()">{{ visibleRoots.length ? '重新扫描' : '打开设置' }}</button>
     </section>
+
+    <div class="render-sentinel" ref="renderSentinel" v-if="renderHasMore" aria-hidden="true">正在加载更多…</div>
   </main>
 
   <nav class="pager" v-if="!loading && !error && visible.length > 0">
-    <span>共 <strong>{{ items.length }}</strong> 个文件</span>
+    <span>共 <strong>{{ displayTotal }}</strong> 个文件</span>
     <span class="stat-sep"></span>
-    <span>总大小 <strong>{{ totalSizeText }}</strong></span>
+    <span>总大小 <strong>{{ displayTotalSizeText }}</strong></span>
     <template v-if="mode !== 'all'">
       <span class="stat-sep"></span>
       <span>当前分类 <strong>{{ filteredCount }}</strong> 个</span>
@@ -609,7 +630,14 @@
           </div>
           <div class="text-loading" v-if="textLoading">正在读取文档…</div>
           <p class="warn" v-else-if="textError">{{ textError }}，可以用默认程序打开。</p>
-          <pre v-else class="text-content">{{ textContent }}</pre>
+          <pre v-else class="text-content" @scroll="onTextViewerScroll">{{ textContent }}</pre>
+          <div class="text-more" v-if="!textLoading && !textError && (textHasMore || textMoreError)">
+            <button class="btn ghost" type="button" :disabled="textLoadingMore" @click="loadMoreText">
+              {{ textLoadingMore ? '正在加载…' : (textMoreError ? '重试加载更多' : '加载更多') }}
+            </button>
+            <span v-if="textLoadedBytes">已加载 {{ fmtSize(textLoadedBytes) }}<template v-if="textMeta && textMeta.bytes"> / {{ fmtSize(textMeta.bytes) }}</template></span>
+            <span class="text-more-error" v-if="textMoreError">{{ textMoreError }}</span>
+          </div>
           <p class="text-truncated" v-if="textTruncated && !textLoading">内容较大，已截断显示。</p>
         </div>
 

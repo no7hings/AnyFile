@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from PySide6.QtWidgets import (
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QToolButton,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from .desktop_theme import theme_color
@@ -788,14 +789,15 @@ class DetailPanel(QWidget):
             empty.setEnabled(False)
         else:
             for tag in tags:
-                action = self.tag_menu.addAction(str(tag.get("name", "")))
-                action.setCheckable(True)
-                action.setChecked(int(tag["id"]) in current)
-                action.triggered.connect(
+                switch = SwitchMenuAction(
+                    self.tag_menu,
+                    str(tag.get("name", "")),
+                    int(tag["id"]) in current,
                     lambda checked, tag_id=int(tag["id"]): self._assign_tag(
                         tag_id, checked
-                    )
+                    ),
                 )
+                self.tag_menu.addAction(switch)
         self.tag_menu.addSeparator()
         create = self.tag_menu.addAction("新建标签…")
         create.triggered.connect(self.window.add_tag_dialog)
@@ -880,3 +882,60 @@ class CapsuleSwitch(QAbstractButton):
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor("#ffffff" if checked else theme_color("folder")))
         painter.drawEllipse(QRectF(knob_x, 2, 14, 14))
+
+
+class SwitchMenuAction(QWidgetAction):
+    """菜单里的开关项统一使用胶囊开关，不再显示勾选记号。"""
+
+    def __init__(
+        self,
+        parent,
+        text: str,
+        checked: bool = False,
+        on_toggled=None,
+    ):
+        super().__init__(parent)
+        self._on_toggled = on_toggled
+        row = QWidget()
+        row.setObjectName("menuSwitchRow")
+        row.setMinimumWidth(190)
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(10, 5, 10, 5)
+        layout.setSpacing(8)
+        self._label = QLabel(text)
+        self._label.setObjectName("menuSwitchLabel")
+        self._label.setCursor(Qt.PointingHandCursor)
+        self._switch = CapsuleSwitch()
+        self._switch.setAccessibleName(text)
+        self._switch.setChecked(bool(checked))
+        self._switch.toggled.connect(self._handle_toggled)
+        layout.addWidget(self._label)
+        layout.addStretch(1)
+        layout.addWidget(self._switch)
+        self._label.installEventFilter(self)
+        self.setDefaultWidget(row)
+
+    def _handle_toggled(self, checked: bool) -> None:
+        if self._on_toggled is not None:
+            self._on_toggled(bool(checked))
+
+    def isChecked(self) -> bool:
+        return self._switch.isChecked()
+
+    def setChecked(self, checked: bool) -> None:
+        self._switch.blockSignals(True)
+        self._switch.setChecked(bool(checked))
+        self._switch.blockSignals(False)
+
+    def switch(self) -> CapsuleSwitch:
+        return self._switch
+
+    def toggle(self) -> None:
+        self._switch.toggle()
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self._label and event.type() == QEvent.MouseButtonRelease:
+            if self.isEnabled():
+                self._switch.click()
+            return True
+        return super().eventFilter(watched, event)

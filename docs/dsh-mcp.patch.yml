@@ -1,0 +1,11 @@
+# 追加到 DSH 的 profile patch：
+# Windows Desktop: %USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml
+# 修改后重启 DSH。AnyFile 需要保持运行。
+- insert:
+    - id: anyfile-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: anyfile
+        transport: streamable-http
+        url: http://127.0.0.1:8848/mcp
+        failOnStartupError: false
