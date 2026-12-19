@@ -40,7 +40,6 @@ echo [3/3] Building AnyFile.exe...
     --noconfirm ^
     --clean ^
     --windowed ^
-    --uac-admin ^
     --onedir ^
     --name AnyFile ^
     --distpath "dist" ^

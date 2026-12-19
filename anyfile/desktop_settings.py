@@ -647,6 +647,32 @@ class SettingsDialog(QDialog):
         theme_row.addStretch(1)
         layout.addLayout(theme_row)
 
+        close_row = QHBoxLayout()
+        close_label = QLabel("关闭主窗口时")
+        close_label.setObjectName("dockHint")
+        close_row.addWidget(close_label)
+        self.close_behavior_combo = QComboBox()
+        self.close_behavior_combo.addItem("每次询问", "ask")
+        self.close_behavior_combo.addItem("最小化到系统托盘", "minimize")
+        self.close_behavior_combo.addItem("退出程序", "quit")
+        current_close_action = str(
+            self.window._settings().value("window/closeAction", "ask") or "ask"
+        )
+        close_index = self.close_behavior_combo.findData(current_close_action)
+        if close_index >= 0:
+            self.close_behavior_combo.setCurrentIndex(close_index)
+        close_row.addWidget(self.close_behavior_combo)
+        close_row.addStretch(1)
+        layout.addLayout(close_row)
+
+        close_hint = QLabel(
+            "选择“每次询问”时，关闭弹窗可勾选“记住我的选择，下次不再询问”；"
+            "选择“退出程序”会正常结束本地服务。"
+        )
+        close_hint.setObjectName("dockHint")
+        close_hint.setWordWrap(True)
+        layout.addWidget(close_hint)
+
         self.follow_scale = QCheckBox("跟随系统缩放")
         self.follow_scale.setChecked(
             self.window._settings().value("ui/followSystem", True, type=bool)
@@ -693,15 +719,23 @@ class SettingsDialog(QDialog):
         value = int(self.scale_combo.currentData() or 100)
         follow = self.follow_scale.isChecked()
         theme = str(self.theme_combo.currentData() or "dark")
+        close_action = str(self.close_behavior_combo.currentData() or "ask")
         settings = self.window._settings()
         settings.setValue("ui/scale", value)
         settings.setValue("ui/followSystem", follow)
         settings.setValue("ui/theme", theme)
+        settings.setValue("window/closeAction", close_action)
         self.window.apply_theme(theme)
         mode = f"跟随系统 + {value}%" if follow else f"绝对 {value}%"
         theme_name = "浅色" if theme == "light" else "深色"
+        close_name = {
+            "ask": "每次询问",
+            "minimize": "最小化到系统托盘",
+            "quit": "退出程序",
+        }.get(close_action, "每次询问")
         self.interface_status.setText(
-            f"配色已切换为{theme_name}；缩放：{mode}，重启 AnyFile 后生效"
+            f"配色已切换为{theme_name}；缩放：{mode}，重启 AnyFile 后生效；"
+            f"关闭行为：{close_name}"
         )
 
     # ------------------------------------------------------------ 基础分类

@@ -6,6 +6,8 @@
 
 > **维护原则：稳定性 > 流畅性 > 炫酷功能。**
 > **从源码首次使用：先双击 `setup.bat`，再双击 `AnyFile.bat`。** 完整发布包可自带便携运行时，直接双击 `AnyFile.bat`；MCP / Agent 接入随程序在后台启动，不需要日常配置或额外窗口。
+>
+> 如果项目位于 DSH 等低完整性（Low Mandatory Level）工作区，`AnyFile.bat` 会先同步到 `%LOCALAPPDATA%\AnyFile\app`，再从该 Medium 完整性副本启动；真实数据仍在 `~/.any-file`。
 
 > 新功能先保证不破坏扫描、播放、图片预览和现有数据；性能优化优先于新增动画。修改播放器、图片查看器、状态同步前先读本文档的“给后续 Agent 的开发说明”。
 
@@ -35,7 +37,7 @@ py -3.12 setup.py
 - **名称搜索**：顶栏搜索框带「名称」范围标识，只匹配文件名、文件夹名、类型和拼音；正文内容搜索仍走「工具 → 文档内容搜索…」。
 - **文档内容搜索**：菜单「工具 → 文档内容搜索…」或 `Ctrl+Shift+F` 打开独立搜索窗口；搜索当前空间索引中的全部文本文档（TXT、Markdown、CSV、日志、代码、DOCX、XLSX、PPTX），窗口显示扫描/搜索进度，搜索完成后弹出结果窗口；结果按文件列出匹配次数，并展示每条命中内容前后 5 行，不在搜索过程中实时刷新结果。
 
-- **拖拽归档**：把文件卡片拖到左侧自定义分类上，可批量把选中的资源加入该分类；基础分类按扩展名自动归类，不接受手动投放。自定义分类/分组也可以拖到其他分组或子分组下，调整分类层级。
+- **拖拽归档**：把文件卡片拖到左侧自定义分类或「收藏」上，可批量加入分类/收藏；基础分类按扩展名自动归类，不接受手动投放。自定义分类/分组也可以拖到其他分组或子分组下，调整分类层级。
 - **多空间隔离**：窗口右上角是空间切换器，可切换、新建或进入空间管理；设置里的「空间管理」支持新建/重命名/切换/删除，资源目录页顶部会明确显示当前正在配置的空间；默认空间沿用现有数据库；新空间使用独立数据库、独立资源目录、独立分类/标签，没有“全部空间”聚合视图。
 - **多资源目录**：点右上角设置按钮（桌面版会打开同一个原生设置窗口，也可用「偏好 → 设置…」或 `Ctrl+,`）添加任意多个文件夹，各自递归扫描全部子目录；移除目录只影响索引，不会动磁盘文件。扫描目录使用多线程队列，添加大目录时接口立即返回，扫描在后台请求中并行完成；扫描期间页面显示骨架屏、顶部进度条、旋转加载图标和已发现文件数，长时间扫描也会持续显示已用时间。 每个目录可设置**扩展名白名单**（例如只显示 `mkv, mp4`），被过滤的文件不会进入索引。 每个目录还提供「相同内容只保留一份」开关，按文件内容去重，不删除磁盘文件。
 - **自动分类**：视频 / 图片 / 音频 / 文档 / 压缩包 / 代码 / 其他，左侧分类树可一键筛选并显示数量。 设置 → 基础分类可以关闭不需要的分类。
@@ -43,17 +45,18 @@ py -3.12 setup.py
 - **标签分组**：标签可以归入可拖拽分组，直接把标签 chip 拖到分组标题或分组区域即可移动；支持新建/重命名/删除分组，删除分组只会让标签回到「未分组」；一个文件可以有多个标签，标签以瀑布式 chip 排列；标签面板的「⋯」菜单提供「显示空标签」开关，默认开启，关闭后只显示当前分类下数量大于 0 的标签；多个标签之间取合集（并集），分类与标签同时筛选时取交集。详情面板会显示当前文件的标签，支持「编辑」按钮统一勾选，标签 chip 右键可重命名/删除；分类和标签都可以右键重命名，文件与分类/标签的关联都按数据库 ID 保存，改名不影响已有归档。
 - **网格 / 列表视图**：顶栏可切换网格和列表；列表每行上方显示文件名，下方显示类型、大小、修改时间、创建时间、时长/尺寸和所在文件夹；视图模式会记住。
 
-- **资源视图分组**：顶部「分组」菜单支持不分组、名称 A-Z 和修改时间（24 小时内 / 3 天内 / 7 天内 / 30 天内 / 更早）；分组标题显示数量，网格和列表视图都支持，分组方式会随界面状态保存。
+- **资源视图分组**：顶部「分组」菜单支持不分组、名称 A-Z、修改时间和按目录（按当前空间配置的各个资源目录分组）；分组标题显示数量，网格和列表视图都支持，分组方式会随界面状态保存。
 - **分页**：文件列表分页显示，每页 **50 / 100 / 200 / 500 / 全部** 可选。
 - **缩略图**：视频取 10% 处的画面，图片居中裁切为 16:9，统一由 ffmpeg 生成并缓存；SVG 直接交给浏览器渲染。
 - **搜索与排序**：按文件名、文件夹、类型搜索，中文支持全拼和首字母（如 `dianying` / `dy` 都能匹配「电影」），空格会被忽略；按名称（中文拼音）/ 修改时间 / 大小 / 时长排序。
 - **缩放**：网格视图下可用 `Ctrl + 鼠标滚轮` 或工具栏滑块调整缩略图大小，偏好会记住。
 - **全局静音**：顶栏扬声器按钮（桌面版快捷键 `Ctrl+M`）一键静音所有播放中的视频/音频，状态会记住。
 - **单击选中、双击打开**：单击卡片在右侧详情面板查看信息，双击视频/图片/音频进入预览；右键卡片可复制路径、复制文件（资源管理器可直接粘贴）、打开文件夹、设置别名或删除文件（有二次确认，Windows 下移到回收站）；别名只改变 AnyFile 里的显示名称，不改磁盘文件名。右键菜单里的「添加到自定义分组」可以把文件手动归档到某个自定义分类（与扩展名规则并存，可勾选/取消），子菜单里还可以直接新建分类、新建标签并添加当前文件（支持多选批量添加）。 支持 Shift 连选、Ctrl 增减选，以及拖拽多选。
-- **启动加载窗口**：UAC 确认后先显示 AnyFile 启动窗口，再用进度条展示数据加载、本地服务、主窗口和界面加载阶段；主窗口就绪后启动窗口自动关闭。
+- **启动加载窗口**：无需管理员权限即可启动；先显示 AnyFile 启动窗口，再用进度条展示数据加载、本地服务、主窗口和界面加载阶段；主窗口就绪后启动窗口自动关闭。
+- **打开文件/文件夹**：Windows 下优先直接启动 `explorer.exe`，用 file URL 打开文件/文件夹，用 `/select,` 在资源管理器中定位文件；失败时才回退到 Shell COM 和 ShellExecute 兼容路径。
 - **大文本懒加载**：文本/代码/日志预览首屏只读取 128 KB，滚动到底部或点击“加载更多”继续读取；不会一次性把整个大文件渲染进页面。
 - **UI 渐进渲染**：网格/列表每次最多渲染 120 条，滚动接近底部自动追加；卡片和列表行使用 `content-visibility: auto` 跳过屏外绘制，缩略图通过 IntersectionObserver 只在视口附近加载，并保留原生 `loading="lazy"` 和低优先级请求。
-- **扫描进度**：重新扫描资源目录时显示“已处理 / 总文件数”、百分比和进度条；统计阶段显示不确定进度，扫描完成后自动隐藏。
+- **扫描进度**：依次显示“统计文件数量”“扫描文件”“保存文件索引”“读取媒体信息”阶段；扫描阶段显示已处理 / 总文件数、百分比、进度条和已用时间，完成后自动隐藏。失效或越界的文件时间戳显示为空，不会中断扫描。
 - **视频播放**：网页版用浏览器 `<video>`；桌面版用 QtMultimedia 原生播放器，优先读取本地文件（避免 HTTP 流的 FFmpeg `File ended prematurely`），支持播放列表面板、最大化（F/双击）、全屏按钮、`Esc` 退出全屏、倍速、点击跳转进度、`←/→` 单帧步进、`Ctrl+←/→` ±5s、`J/L` ±10s、全局记忆的音量与静音（`↑/↓` 每次调整 1%，画面中央显示当前音量 2 秒）、循环（关/列表/单集）、续播（可在顶栏扩展菜单关闭）、截图、加载/缓冲动画、画面比例、内嵌音轨/字幕轨，以及同目录外挂 `.srt/.ass/.vtt` 字幕（可调延迟）；上一集/下一集按当前筛选列表顺序切换。滚轮缩放画面（0.25×–5×），按住鼠标中键拖动画布，`Ctrl+0` 复位；底部工具条独立于视频画布，不随缩放变化。
 
 - **进度条悬停预览**：将鼠标悬停在播放器进度条上，会显示对应时间点的时间和视频帧缩略图；帧缩略图由 ffmpeg 按秒缓存到 `~/.any-file/player-previews`，不改变播放位置，也不修改源视频。
@@ -62,14 +65,16 @@ py -3.12 setup.py
 - **MCP 自动接入**：MCP 合并进 Flask 网页后端，启动 AnyFile 后 `/mcp`（Streamable HTTP）自动可用；客户端直接连 `http://127.0.0.1:8848/mcp`，不需要单独 bat 或独立进程。Agent 修改分类/标签/目录后，页面和桌面侧边栏约 1.2 秒内自动刷新。 还支持 `ui_action` 模拟页面操作（切分类、选文件、打开预览等）。
 - **默认程序**：设置里可以按基础分类分别指定打开程序；未配置或程序失效时自动回退到系统默认程序。右键菜单额外提供「使用系统默认程序打开」，用于绕过分类配置。
 - **顶栏扩展菜单**：竖向三点菜单提供「刷新文件列表」、视图切换、全局静音、资源目录设置，以及「记住上次播放」「记住资源视图页面」「双击使用默认程序打开」三个开关。窄窗口下工具栏改为横向滚动并显示左右箭头，视图、静音、设置和缩放控件不会被隐藏。前两项默认开启；「记住资源视图页面」保存分类、页码、标签筛选、选中文件和滚动位置。
-- **忽略已分类**：分类面板「⋯」菜单和顶部「更多」菜单都有胶囊开关，默认关闭。开启后，「全部」和视频/图片等基础分类视图隐藏已经进入自定义分类的文件（包括手动归档和扩展名规则匹配），自定义分类/标签视图不受影响；关闭后恢复显示。
+- **收藏**：文件卡片和列表的星标、预览详情的星标，或右键/详情菜单的「收藏」胶囊开关，可收藏/取消收藏；左侧分类最上方固定显示「收藏」，数量实时更新。收藏只写入 AnyFile 数据库，不移动或修改磁盘文件，也不影响分类、标签和「忽略已分类」。
+- **忽略已分类**：分类面板「⋯」菜单和顶部「更多」菜单都有胶囊开关，默认关闭。开启后，「全部」和视频/图片等基础分类视图隐藏已经进入自定义分类的文件（包括手动归档和扩展名规则匹配），自定义分类、标签和收藏视图不受影响；关闭后恢复显示。
 - **统一开关**：菜单里所有布尔选项（显示空分类/空标签、忽略已分类、视图面板显示、浅色/深色、静音、分类/标签分配、播放列表、外挂字幕）使用胶囊开关；倍速、循环、音轨、字幕轨道这类单选菜单保留选中状态，当前空间用“当前空间”文字标记。
 - **分类与标签使用引导**：F1 使用引导第一步说明分类/标签只改 AnyFile 索引、不移动/删除磁盘文件；帮助菜单、分类面板「⋯」和标签面板「⋯」也提供独立的「分类与标签使用引导…」，并说明归档、删除和“忽略已分类”的安全规则。
 
 - **使用引导**：顶栏「更多」菜单中的「使用引导」，或桌面版「帮助 → 使用引导…」（F1）；按页面上真实按钮位置逐步高亮，介绍搜索、排序、分组、视图、缩略图缩放、静音、设置、文件卡片、分页和更多菜单，支持上一步/下一步/跳过。引导是非模态的，可以在高亮时直接操作页面。
 - **命令行帮助**：运行 `AnyFile.exe -h` 或 `AnyFile.exe --help` 会弹出帮助窗口；源码控制台可用 `python desktop.py -h` 打印帮助。桌面版「帮助 → 功能与快捷键说明…」提供同样的内容。
 - **桌面外壳**：左侧“分类”和“标签”是两个独立 `QDockWidget`，各自可拖动、浮动、关闭；右侧“详情”也是 `QDockWidget`，并记住窗口与面板布局。
-- **单窗口保护**：同一用户数据目录只允许一个主窗口运行；重复启动会通知已有窗口并退出，避免两个进程同时写 SQLite。已有窗口若最小化会自动恢复，并尝试带到前台；锁文件是 `~/.any-file/desktop.lock`，异常退出后下次启动会自动清理过期锁。调试或自动化测试时可用 `desktop.py --allow-multiple` 临时关闭，默认仍是单窗口。
+- **关闭与系统托盘**：桌面版托盘图标常驻；关闭主窗口时默认弹窗询问“最小化到托盘”或“退出 AnyFile”，默认按钮为最小化到托盘，可勾选“记住我的选择，下次不再询问”。设置 → 界面 → 关闭主窗口时可改为每次询问 / 最小化到系统托盘 / 退出程序。托盘菜单可显示主窗口或退出；选择退出会关闭播放器与搜索窗口、停止本地服务、取消内容搜索，并结束媒体探测与播放器预览子进程。标准“文件 → 退出”和托盘“退出 AnyFile”始终直接退出，不弹此询问。
+- **单窗口保护**：同一用户数据目录只允许一个主窗口运行；重复启动会通知已有窗口并退出，避免两个进程同时写 SQLite。已有窗口若最小化或隐藏在系统托盘会自动恢复，并尝试带到前台；锁文件是 `~/.any-file/desktop.lock`，异常退出后下次启动会自动清理过期锁。调试或自动化测试时可用 `desktop.py --allow-multiple` 临时关闭，默认仍是单窗口。
 - **SQLite**：默认空间使用用户数据目录下的 `anyfile.db`；新空间使用 `spaces/<id>/anyfile.db`，各空间完全隔离，二次打开秒开。
 - **深色 / 浅色主题**：设置里可切换深色和浅色两套完整配色，桌面版也可以直接勾选或取消「偏好 → 深色（默认开）」即时切换；网页、原生面板和播放器同步生效，选择会写入 `settings.ini`。深色以 `#1f1f1f` 和低饱和淡紫为主。
 - **UI 缩放**：设置里提供 50%–200%、步进 25% 的缩放，并可选择是否叠加系统缩放；默认 100%，修改后重启生效。
@@ -80,8 +85,9 @@ py -3.12 setup.py
 AnyFile/
 ├─ app.py                 # 网页版兼容入口，实际实现见 anyfile/web_app.py
 ├─ desktop.py             # 桌面版兼容入口，实际实现见 anyfile/desktop_app.py
-├─ AnyFile.bat            # 双击启动桌面版（调用 AnyFile.vbs）
-├─ AnyFile.vbs            # 通过 ShellExecute 以正常用户权限启动 Python
+├─ AnyFile.bat            # 双击启动桌面版；低完整性目录会自动同步到普通用户目录
+├─ AnyFile.vbs            # 旧式 ShellExecute 启动器（现由 AnyFile.bat 调用）
+├─ AnyFile-test-nonadmin.bat # 非管理员/低完整性链路测试入口
 ├─ requirements.txt       # Flask / imageio-ffmpeg / PySide6
 ├─ setup.py               # 创建 .venv 并安装依赖
 ├─ setup.bat              # 双击安装运行环境
@@ -129,6 +135,7 @@ AnyFile/
 
 - **网页版**：`app.py` 是兼容入口，`anyfile/web_app.py` 调用 `anyfile.create_app()`，Werkzeug 单进程 threaded 服务。
 - **桌面版**：`desktop.py` 是兼容入口；`anyfile/desktop_app.py` 先用 `make_server("127.0.0.1", port, app, threaded=True)` 启动后台 Flask 线程，再创建 `QApplication` 和 `AnyFileWindow`，窗口里的 `QWebEngineView` 加载 `http://127.0.0.1:<port>/`；关闭窗口时 `server.shutdown()` 并等待线程退出。
+- **关闭与托盘实现**：`window/closeAction` 控制 `ask`（默认）/`minimize`/`quit`；`quit_application()` 是文件菜单和托盘退出的强制入口。托盘模式会设置 `QApplication.setQuitOnLastWindowClosed(False)`，正式退出必须显式调用 `QApplication.quit()`，并在退出前关闭播放器/搜索窗口、停止 Flask/MCP 服务、取消内容搜索；主循环结束后 `library.close()` 会取消探测队列并强制结束仍在运行的 ffmpeg 子进程；播放器关闭时也会终止自己的 seek 预览 ffmpeg 子进程。
 - 桌面版端口默认 8848，被占用时自动找空闲端口。不要写死 8848。
 - 所有用户数据（DB、缩略图、预览缓存、WebEngine 缓存、设置、备份）都在 `data_dir()` 下，正常运行时严格固定为 `~/.any-file`；测试时显式设置 `ANYFILE_TESTING=1` 和 `ANYFILE_DATA` 指向项目内临时目录；正常启动会忽略 `ANYFILE_DATA`。
 
@@ -146,9 +153,10 @@ Flask API ──HTTP──► Vue 页面（app.js）
 ```
 
 - 页面每 450ms 通过 `JS_STATE = "window.anyfileState ? JSON.stringify(window.anyfileState) : ''"` 把状态回传给桌面端；`_apply_state()` 负责更新左侧分类树、详情、标签计数、Toast 提示和播放器请求。
-- 桌面端用 `run_js()` 调用页面桥接对象 `window.anyfile`：`setMode`、`setMuted`、`setTheme`、`selectOnly`、`setNote`、`reloadCategories`、`reloadTags`、`openById` 等。
+- 桌面端用 `run_js()` 调用页面桥接对象 `window.anyfile`：`setMode`、`setMuted`、`setTheme`、`selectOnly`、`setNote`、`reloadCategories`、`reloadTags`、`reloadFavorites`、`openById` 等。收藏状态通过 `window.anyfileState.counts.favorites`、`selectedFavoriteAll` 和 `selected.favorite` 回传。
 - 新增“桌面 → 页面”能力时，优先扩展桥接对象，不要让 Python 直接操作 WebEngine DOM。
 - 新增“页面 → 桌面”能力时，先写入 `window.anyfileState`，再在 `_apply_state()` 读取；注意 450ms 轮询和旧响应覆盖问题。
+- 扫描 worker 必须保留逐文件异常隔离：损坏的时间戳/元数据不能让线程退出或让整批 128 个文件丢失。文件时间格式化统一使用 `_file_time_text()`；扫描阶段依次为 `counting / scanning / saving / metadata`，前端 `loadingText()` 按阶段显示文案。
 
 ### 3. 分类树同步（易回归）
 
@@ -159,6 +167,8 @@ Flask API ──HTTP──► Vue 页面（app.js）
 3. 普通状态同步增加 `_mode_candidate`，只有连续两次轮询结果一致才移动树选中。
 
 相关函数：`_on_category_pressed()`、`_on_category_clicked()`、`_activate_category()`、`_apply_state()`。
+
+- 「收藏」是虚拟分类而不是 `category_nodes` 里的自定义分类：桌面树最上方使用 key `favorites` 的固定节点，前端模式也是 `favorites`，数据来自文件的 `favorite` 字段；不要把它实现成普通分类，避免被重命名/删除或受“忽略已分类”影响。
 
 ### 4. 界面状态与设置
 
@@ -183,12 +193,12 @@ Flask API ──HTTP──► Vue 页面（app.js）
 
 - `rememberView=false` 时不再恢复/保存 `mode/page/tagFilters/selectedId/scrollY`，排序、密度、每页数量等偏好仍保留。
 - `rememberPlayback` 会同步到桌面 `settings.ini` 的 `player/remember`；关闭时桌面端会删除所有 `player/pos/*`。
-- 桌面 `settings.ini` 还保存：`ui/theme`、`ui/scale`、`ui/followSystem`、`ui/expandedGroups`、`ui/sidebarSplitter`、`ui/dockWidths`、`window/geometry`、`window/state`、`player/loop`、`player/subDelay`、`player/volume`、`player/speed`、`player/remember`、`player/pos/<file-id>`。
+- 桌面 `settings.ini` 还保存：`ui/theme`、`ui/scale`、`ui/followSystem`、`ui/expandedGroups`、`ui/sidebarSplitter`、`ui/dockWidths`、`window/geometry`、`window/state`、`window/closeAction`、`player/loop`、`player/subDelay`、`player/volume`、`player/speed`、`player/remember`、`player/pos/<file-id>`。
 - 页面状态读写 API：`GET/PUT /api/ui-state`，Body 为 `{"state": {...}}`。
 
 ### 5. 数据库
 
-SQLite 文件：默认空间为 `<data_dir>/anyfile.db`，新空间为 `<data_dir>/spaces/<id>/anyfile.db`；WAL 模式，schema `user_version = 11`。主要表：
+SQLite 文件：默认空间为 `<data_dir>/anyfile.db`，新空间为 `<data_dir>/spaces/<id>/anyfile.db`；WAL 模式，schema `user_version = 12`。主要表：
 
 | 表 | 用途 |
 | --- | --- |
@@ -200,6 +210,7 @@ SQLite 文件：默认空间为 `<data_dir>/anyfile.db`，新空间为 `<data_di
 | `tag_groups` / `tags` / `file_tags` | 标签分组、标签与文件-标签关联 |
 | `file_aliases` | 文件显示别名 |
 | `file_notes` | 文件备注（`file_id PRIMARY KEY`） |
+| `file_favorites` | 文件收藏状态（`file_id PRIMARY KEY`） |
 | `quick_views` | 旧版快速查看排序（保留数据，当前界面不展示） |
 
 - 新增表/字段时在 `db.py` 里提升 `user_version` 并写迁移逻辑；不要直接删用户数据。
@@ -263,6 +274,8 @@ $env:PYTHONPYCACHEPREFIX='D:\WORKSPACE\AgentProject\.agent\pycache'
 
 测试和截图等临时文件统一放在 `D:\WORKSPACE\AgentProject\.agent`，不要写进项目目录。
 
+非管理员/低完整性链路验证可用 `AnyFile-test-nonadmin.bat`：必须从资源管理器以 Medium 身份启动，会把源码同步到 `%LOCALAPPDATA%\AnyFileMediumTest\app` 并用 8869 端口运行隔离测试数据，不影响真实库。正式启动仍使用 `AnyFile.bat`。
+
 启动独立测试服务（不要占用户正在用的 8848）：
 
 ```powershell
@@ -282,7 +295,7 @@ $env:PYTHONIOENCODING='utf-8'
 - `--screenshot-mode` 可选：`grid`、`video`、`image`、`audio`、`file`、`selected`、`settings`、`muted`、`detailmenu`、`sortmenu`、`pagemenu`、`selectall`。
 - 页面静态资源设置为 `no-store`，改 JS/CSS 后刷新页面即可；改 Python、模板结构或原生控件后必须完全重启桌面程序。
 - Windows 中文路径/终端输出可能乱码；`PYTHONIOENCODING=utf-8`，读取文件优先用编辑器/read 工具而不是依赖终端 `cat`。
-- QtWebEngine 当前由 `AnyFile.bat` 设置 `QTWEBENGINE_CHROMIUM_FLAGS=--no-sandbox --disable-gpu`、`QT_OPENGL=software`；本机 GPU 初始化失败时不要删这两行。
+- QtWebEngine 当前由 `anyfile/desktop_app.py` 设置默认 `QTWEBENGINE_CHROMIUM_FLAGS=--no-sandbox --disable-gpu`、`QT_OPENGL=software`；本机 GPU 初始化失败时不要删这两项默认值。
 - 桌面版默认单窗口，重复启动会恢复已有窗口；仅在测试时使用 `--allow-multiple` 关闭单实例保护，避免同时用两个桌面实例写同一份数据目录。
 
 ### 11. 已知限制 / 待办
@@ -313,7 +326,7 @@ $env:PYTHONIOENCODING='utf-8'
 
 - **资源目录**：添加 / 移除 / 打开资源目录；
 - **基础分类**：表格方式编辑名称、扩展名和预览类型；可点「新增分类」添加自定义基础分类（例如字幕、电子书），自定义分类同样能出现在左侧分类树里。保存后会立即重新扫描，按新规则重新分类；未匹配的扩展名归入“其他”。
-- **外观**：深色/浅色主题、UI 缩放（50%–200%，步进 25%）、是否跟随系统缩放；
+- **界面**：深色/浅色主题、UI 缩放（50%–200%，步进 25%）、是否跟随系统缩放，以及关闭主窗口时的行为（每次询问 / 最小化到系统托盘 / 退出程序）；
 - **默认程序**：按基础分类指定可执行文件。
 
 ## Agent / MCP
@@ -364,8 +377,10 @@ DSH Desktop 在 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml` 追加：
 - 旧版项目内 `data/` 如果存在且用户目录还没有数据库，首次启动会**复制**到 `~/.any-file`；复制后项目 `data/` 不再被读写，也不会被当作缓存清理。
 - `ANYFILE_DATA` 只在 `ANYFILE_TESTING=1` 时用于自动化测试隔离；正常使用即使误设也不会改变数据目录。
 - 如果 `~/.any-file` 不可写，程序会明确报错并退出，**不会**偷偷回退到项目目录或临时目录。
-- 如果 `AnyFile.bat` 被安全软件/终端以低权限运行，双击时也可能无法写 `~/.any-file`；`AnyFile.vbs` 会通过 Windows Shell 重新启动 Python，避免继承低权限。
-- 仍提示无法写入时，用任务管理器「文件 → 运行新任务」启动 `AnyFile.bat`，或检查安全软件是否拦截 `python.exe`。
+- 如果 `AnyFile.bat` 本身以 Low 完整性运行（例如从 DSH 终端/受限工具进程启动），Windows 会让子进程也保持 Low，Explorer 和 Shell COM 都无法打开文件夹；此时入口会明确拒绝启动。请在 Windows 资源管理器中双击 `AnyFile.bat`。
+- 如果 `pythonw.exe` 文件带有 `Low Mandatory Level`（DSH `workspace-write` 工作区会这样），Windows 即使以普通用户启动也会按 Low 运行。`AnyFile.bat` 会自动把程序同步到 `%LOCALAPPDATA%\AnyFile\app` 后从该副本启动；真实数据仍在 `~/.any-file`。首次需要复制便携 Python，可能稍慢。
+- 复制/启动前，`AnyFile.bat` 会请求 `http://127.0.0.1:8848/api/health` 判断是否已有 AnyFile 在运行（不会误把 TIME_WAIT 连接当成占用）；如果主窗口最小化到了系统托盘，会提示先右键托盘图标选择“退出 AnyFile”，避免边运行边覆盖程序文件。
+- 仍提示无法启动时，用任务管理器「文件 → 运行新任务」启动 `AnyFile.bat`，或检查安全软件是否拦截 `python.exe`。
 - 清理项目目录时永远不要删除 `~/.any-file`；数据库启动备份在 `~/.any-file/backups/`。
 
 ## 配置
@@ -411,6 +426,8 @@ DSH Desktop 在 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml` 追加：
 | POST | `/api/open/<id>?system=1` | 强制系统默认程序 |
 | POST | `/api/reveal/<id>` | 打开所在文件夹并定位文件 |
 | POST | `/api/open-folder` | 打开第一个资源目录 |
+| PUT | `/api/file/<id>/favorite` | 收藏/取消收藏，Body：`{"favorite": true}` |
+| POST | `/api/files/favorite` | 批量收藏/取消收藏，Body：`{"file_ids": [...], "favorite": true}` |
 
 ### 分类、标签
 
@@ -464,7 +481,7 @@ git diff --cached --stat
 ## 说明
 
 - 视频缩略图依赖 ffmpeg，项目通过 `imageio-ffmpeg` 自带可执行文件，无需单独安装。
-- 桌面版启动脚本默认加了 `--disable-gpu`（当前机器的 GPU 初始化会失败，软件渲染足够），显卡正常可删掉 `AnyFile.bat` 里的两行环境变量。
+- 桌面版启动代码默认加了 `--disable-gpu`（当前机器的 GPU 初始化会失败，软件渲染足够），显卡正常可改掉 `anyfile/desktop_app.py` 中的默认环境变量。
 - QtWebEngine 官方构建不含 H.264，所以桌面版双击视频会打开原生播放器；网页版直接使用浏览器播放。
 - 浏览器能直接播放的格式取决于编码：MP4(H.264/AAC) 最稳；RMVB、部分 AVI/MKV 会提示用系统播放器打开。
 - `~/.any-file` 可以随时删除：下次启动会重新建立 SQLite 索引并重新生成缩略图/预览，界面状态也会重置。

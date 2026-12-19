@@ -198,8 +198,6 @@ QLabel#playerLoadingText { color: #d2d2d6; font-size: 12px; }
 QLabel#playerSubtitle { color: #ffffff; font-size: 18px; background: rgba(0,0,0,0.62); padding: 4px 10px; border-radius: 4px; }
 QLabel#playerVolumeOverlay { color: #f2f2f3; font-size: 20px; font-weight: 600; background: rgba(15, 12, 20, 0.78); border: 1px solid rgba(184, 169, 221, 0.45); border-radius: 12px; }
 QLabel#playerCover { color: #b8a9dd; font-size: 20px; background: #141414; padding: 24px; }
-QPushButton#playerPlay { background: #b8a9dd; border: none; border-radius: 20px; padding: 0; }
-QPushButton#playerPlay:hover { background: #c7bbe5; }
 QToolButton#playerClose { background: transparent; border: none; border-radius: 4px; padding: 5px; }
 QToolButton#playerClose:hover { background: #333333; }
 QToolButton#playerTool { background: transparent; border: none; border-radius: 4px; padding: 5px; }
@@ -211,7 +209,6 @@ QToolButton#playerSpeed::menu-indicator { image: none; width: 0; height: 0; }
 QToolButton#playerMore { background: transparent; border: none; border-radius: 4px; padding: 4px; }
 QToolButton#playerMore:hover { background: rgba(255,255,255,0.08); color: #ffffff; }
 QToolButton#playerMore::menu-indicator { image: none; width: 0; height: 0; }
-QPushButton#playerCenterPlay { background: transparent; border: none; padding: 0; }
 QSlider#playerSeek::groove:horizontal { height: 3px; background: #3a3a3a; border-radius: 1px; }
 QSlider#playerSeek::sub-page:horizontal { background: #b8a9dd; border-radius: 1px; }
 QSlider#playerSeek::handle:horizontal { width: 10px; height: 10px; margin: -4px 0; border-radius: 5px; background: #e9e1fa; }

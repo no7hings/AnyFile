@@ -104,6 +104,14 @@ def _as_float(value: Any) -> float | None:
         return None
 
 
+def _file_time_text(value: Any, fmt: str = "%Y-%m-%d %H:%M") -> str:
+    """格式化文件时间；损坏/越界的时间戳不能中断整批扫描。"""
+    try:
+        return time.strftime(fmt, time.localtime(float(value)))
+    except (OSError, OverflowError, TypeError, ValueError):
+        return ""
+
+
 def _clean_launch_env() -> dict[str, str]:
     """移除 PySide6 注入的 PATH，避免 explorer / 外部程序加载错误 DLL。"""
     env = os.environ.copy()
@@ -121,8 +129,67 @@ def _clean_launch_env() -> dict[str, str]:
     return env
 
 
+_NON_ASCII_ESCAPE_RE = re.compile(r"(?:%[89A-Fa-f][0-9A-Fa-f])+")
+
+
+def _explorer_target(path: Path) -> str:
+    """生成 explorer.exe 使用的 file URL，行为对齐 DSH 的 path-opener。"""
+    raw = os.path.abspath(os.fspath(path))
+    if raw.startswith("\\\\?\\UNC\\"):
+        raw = "\\\\" + raw[8:]
+    elif raw.startswith("\\\\?\\"):
+        raw = raw[4:]
+    try:
+        target = Path(raw).resolve(strict=False)
+    except OSError:
+        target = Path(raw)
+    uri = target.as_uri()
+
+    def decode_non_ascii(match: re.Match) -> str:
+        token = match.group(0)
+        try:
+            return bytes(
+                int(token[index + 1 : index + 3], 16)
+                for index in range(0, len(token), 3)
+            ).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            return token
+
+    uri = _NON_ASCII_ESCAPE_RE.sub(decode_non_ascii, uri)
+    return uri.replace(",", "%2C").replace("=", "%3D")
+
+
+def _windows_explorer_open(path: Path, *, select: bool = False) -> bool:
+    """直接启动 explorer.exe；不经过 Shell COM，也不要求管理员权限。
+
+    Windows Explorer 接管已有窗口时常常返回 1，因此 0 和 1 都视为成功。
+    """
+    args = ["explorer.exe", "/select,", _explorer_target(path)] if select else [
+        "explorer.exe",
+        _explorer_target(path),
+    ]
+    try:
+        process = subprocess.Popen(
+            args,
+            env=_clean_launch_env(),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        returncode = process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        logger.warning("explorer.exe 仍在运行，按已交接处理：%s", path)
+        return True
+    except OSError as exc:
+        logger.warning("explorer.exe 启动失败：%s（%s）", path, exc)
+        return False
+    if returncode in (0, 1):
+        return True
+    logger.warning("explorer.exe 失败：%s（返回码 %s）", path, returncode)
+    return False
+
+
 def _windows_startfile(path: Path) -> bool:
-    """在 API 线程里初始化 COM 后调用 ShellExecute。"""
+    """兼容性备用：在 API 线程里初始化 COM 后调用 ShellExecute。"""
     initialized = False
     try:
         import ctypes
@@ -146,11 +213,11 @@ def _windows_startfile(path: Path) -> bool:
 
 
 def _windows_open_folder(path: Path) -> bool:
-    return _windows_startfile(path)
+    return _windows_explorer_open(path) or _windows_startfile(path)
 
 
 def _windows_reveal(path: Path) -> bool:
-    """通过 Shell 让已有资源管理器选中文件，避免启动新的 explorer.exe。"""
+    """兼容性备用：通过 Shell 让已有资源管理器选中文件。"""
     ole32 = None
     initialized = False
     try:
@@ -252,24 +319,13 @@ class Library:
         self._thumb_locks: dict[str, threading.Lock] = {}
         self._thumb_locks_guard = threading.Lock()
         self._signature_cache: dict[tuple[str, int, float], str] = {}
+        self._closing = threading.Event()
+        self._process_lock = threading.Lock()
+        self._active_processes: set[subprocess.Popen] = set()
 
         self._items: list[dict] = []
         self._index: dict[str, dict] = {}
         self._scanned_at = 0.0
-
-    def close(self) -> None:
-        """关闭线程池和 SQLite 连接；切换空间时使用。"""
-        for pool_name in ("_probe_pool", "_thumb_pool"):
-            pool = getattr(self, pool_name, None)
-            if pool is not None:
-                try:
-                    pool.shutdown(wait=False, cancel_futures=True)
-                except TypeError:
-                    pool.shutdown(wait=False)
-        try:
-            self.db.close()
-        except Exception:  # noqa: BLE001
-            pass
 
     # ------------------------------------------------------------------ 扫描
 
@@ -281,7 +337,7 @@ class Library:
     def scanned_at_text(self) -> str:
         if not self._scanned_at:
             return ""
-        return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self._scanned_at))
+        return _file_time_text(self._scanned_at, "%Y-%m-%d %H:%M:%S")
 
     @property
     def root(self) -> Path:
@@ -659,6 +715,8 @@ class Library:
                 row["path"] for row in self.db.roots() if row.get("hidden")
             }
             self.db.sync(items, keep_roots=hidden_roots)
+            with self._progress_lock:
+                self._scan_progress["phase"] = "metadata"
             self._attach_metadata(items, cached_map)
             self._apply_aliases(items)
             self._apply_notes(items)
@@ -829,9 +887,9 @@ class Library:
                     "kind_label": category.get("name", "其他"),
                     "size": stat.st_size,
                     "mtime": mtime,
-                    "mtime_text": time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime)),
+                    "mtime_text": _file_time_text(mtime),
                     "ctime": ctime,
-                    "ctime_text": time.strftime("%Y-%m-%d %H:%M", time.localtime(ctime)),
+                    "ctime_text": _file_time_text(ctime),
                     "mime": mime_for(ext),
                     "pinyin": pinyin,
                     "pinyin_abbr": pinyin_abbr,
@@ -863,10 +921,18 @@ class Library:
                     if task is None:
                         return
                     operation, payload = task
-                    if operation == "dir":
-                        process_dir(*payload)
-                    else:
-                        process_files(*payload)
+                    try:
+                        if operation == "dir":
+                            process_dir(*payload)
+                        else:
+                            root, paths = payload
+                            for path in paths:
+                                try:
+                                    process_files(root, [path])
+                                except Exception as exc:  # noqa: BLE001
+                                    logger.warning("跳过无法索引的文件 %s：%s", path, exc)
+                    except Exception:  # noqa: BLE001
+                        logger.exception("扫描任务异常：%s", operation)
                 finally:
                     tasks.task_done()
                     if task is not None:
@@ -1038,6 +1104,8 @@ class Library:
 
     def _probe_and_store(self, item: dict) -> None:
         meta = self._probe(item["path"])
+        if self._closing.is_set():
+            return
         duration = _as_float(meta.get("duration")) if item["kind"] in {"video", "audio"} else None
         item["duration"] = duration
         item["width"] = meta.get("width") or None
@@ -1045,18 +1113,59 @@ class Library:
         item["vcodec"] = meta.get("vcodec") or None
         self.db.set_meta(item["id"], item["duration"], item["width"], item["height"], item["vcodec"])
 
+    def _run_child(
+        self,
+        cmd: list[str],
+        *,
+        timeout: float,
+        text: bool = False,
+        encoding: str | None = None,
+        errors: str | None = None,
+    ):
+        """运行可被关闭流程取消的子进程，并在 Library.close 中强制结束。"""
+        with self._process_lock:
+            if self._closing.is_set():
+                raise OSError("AnyFile 正在关闭")
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=text,
+                encoding=encoding,
+                errors=errors,
+                creationflags=_NO_WINDOW,
+            )
+            self._active_processes.add(proc)
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+            return proc.returncode, stdout, stderr
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            try:
+                stdout, stderr = proc.communicate(timeout=2)
+            except (OSError, subprocess.SubprocessError):
+                empty = "" if text else b""
+                stdout, stderr = empty, empty
+            return -1, stdout, stderr
+        finally:
+            with self._process_lock:
+                self._active_processes.discard(proc)
+
     def _probe(self, path: str) -> dict:
         """用 ffmpeg 读取时长 / 分辨率 / 编码（无需 ffprobe）。"""
         cmd = [self.ffmpeg, "-hide_banner", "-nostdin", "-i", str(path)]
         try:
-            proc = subprocess.run(
-                cmd, capture_output=True, timeout=25, text=True,
-                encoding="utf-8", errors="replace", creationflags=_NO_WINDOW,
+            _, _, stderr = self._run_child(
+                cmd,
+                timeout=25,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
             )
         except (OSError, subprocess.SubprocessError):
             return {}
 
-        output = proc.stderr or ""
+        output = stderr or ""
         meta: dict[str, Any] = {}
 
         match = _DURATION_RE.search(output)
@@ -1117,7 +1226,7 @@ class Library:
                 return target
             tmp = target.with_suffix(".tmp.jpg")
             try:
-                subprocess.run(
+                self._run_child(
                     [
                         self.ffmpeg,
                         "-y",
@@ -1131,9 +1240,7 @@ class Library:
                         "3",
                         str(tmp),
                     ],
-                    capture_output=True,
                     timeout=30,
-                    creationflags=_NO_WINDOW,
                 )
                 if tmp.is_file() and tmp.stat().st_size > 0:
                     tmp.replace(target)
@@ -1244,7 +1351,7 @@ class Library:
             "-q:v", "4", "-y", str(target),
         ]
         try:
-            subprocess.run(cmd, capture_output=True, timeout=45, creationflags=_NO_WINDOW)
+            self._run_child(cmd, timeout=45)
         except (OSError, subprocess.SubprocessError):
             return False
         try:
@@ -1321,6 +1428,8 @@ class Library:
                 pass
         try:
             if sys.platform == "win32":
+                if _windows_explorer_open(path):
+                    return True
                 return _windows_startfile(path)
             if sys.platform == "darwin":
                 subprocess.Popen(["open", str(path)])
@@ -1333,17 +1442,20 @@ class Library:
     @staticmethod
     def reveal(path: Path) -> bool:
         if sys.platform == "win32":
-            logger.info("尝试在资源管理器中定位：%s", path)
+            logger.info("尝试通过 explorer.exe 定位：%s", path)
+            if _windows_explorer_open(path, select=True):
+                logger.info("explorer.exe /select 成功：%s", path)
+                return True
+            # 兼容旧环境：再尝试 Shell COM 和 ShellExecute 备用路径。
             if _windows_reveal(path):
                 logger.info("SHOpenFolderAndSelectItems 成功：%s", path)
                 return True
-            # 不创建 explorer 子进程：让已有 Explorer 的 Shell COM 打开父目录。
             if open_folder_with_shell(path.parent):
                 logger.info("Shell.Application 打开目录成功：%s", path.parent)
                 return True
             opened = _windows_open_folder(path.parent)
             if opened:
-                logger.info("os.startfile 打开父目录成功：%s", path.parent)
+                logger.info("打开父目录成功：%s", path.parent)
                 return True
             logger.warning("打开文件夹最终失败：%s", path)
             return False
@@ -1360,6 +1472,8 @@ class Library:
     def open_folder(path: Path) -> bool:
         try:
             if sys.platform == "win32":
+                if _windows_explorer_open(path):
+                    return True
                 return _windows_startfile(path)
             if sys.platform == "darwin":
                 subprocess.Popen(["open", str(path)])
@@ -1370,9 +1484,35 @@ class Library:
             return False
 
     def close(self) -> None:
-        self._probe_pool.shutdown(wait=False)
-        self._thumb_pool.shutdown(wait=False)
-        self.db.close()
+        """结束媒体探测子进程和线程池，关闭数据库；切换空间/退出时调用。"""
+        closing = getattr(self, "_closing", None)
+        if closing is not None:
+            closing.set()
+        process_lock = getattr(self, "_process_lock", None)
+        active_processes = getattr(self, "_active_processes", set())
+        if process_lock is not None:
+            with process_lock:
+                processes = list(active_processes)
+        else:
+            processes = list(active_processes)
+        for proc in processes:
+            try:
+                if proc.poll() is None:
+                    proc.kill()
+            except OSError:
+                pass
+        for pool_name in ("_probe_pool", "_thumb_pool"):
+            pool = getattr(self, pool_name, None)
+            if pool is None:
+                continue
+            try:
+                pool.shutdown(wait=False, cancel_futures=True)
+            except TypeError:
+                pool.shutdown(wait=False)
+        try:
+            self.db.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def tabs_payload() -> list[dict]:

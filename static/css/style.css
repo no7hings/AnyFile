@@ -1501,7 +1501,7 @@ html[data-theme="light"] .more-toggle:hover {
 }
 
 .card.kind-video .hover-action .play-button {
-  --play-size: 88px;
+  --play-size: clamp(40px, calc(var(--tile, 320px) * 0.275), 160px);
 }
 
 .play-button {
@@ -1562,6 +1562,61 @@ html[data-theme="light"] .more-toggle:hover {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.meta-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.meta-title h3 {
+  flex: 1;
+  min-width: 0;
+}
+
+.favorite-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.favorite-button:hover {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.favorite-button .icon {
+  width: 17px;
+  height: 17px;
+}
+
+.favorite-button.active {
+  color: var(--accent);
+}
+
+.favorite-button.active .icon,
+.favorite-action.active .icon {
+  fill: currentColor;
+}
+
+.favorite-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.list-favorite {
+  margin-left: 4px;
 }
 
 .meta .sub {

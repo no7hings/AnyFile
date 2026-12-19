@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import threading
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -40,6 +41,7 @@ from PySide6.QtGui import (
 from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem, QVideoWidget
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QApplication,
     QDialog,
     QFileDialog,
@@ -284,15 +286,19 @@ class SeekPreviewPopup(QFrame):
         self.show()
         self.raise_()
 
-class CirclePlayButton(QPushButton):
-    """抗锯齿的圆形播放按钮，避免 QSS 圆角边框出现锯齿。"""
+class CirclePlayButton(QAbstractButton):
+    """用 QPainter 绘制的抗锯齿圆形按钮，避免 QSS 圆角出现锯齿。"""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, primary: bool = False):
         super().__init__(parent)
-        self.setFixedSize(58, 58)
+        self._primary = bool(primary)
+        size = 40 if self._primary else 58
+        self.setFixedSize(size, size)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.NoFocus)
         self.setAttribute(Qt.WA_Hover, True)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAutoFillBackground(False)
 
     def enterEvent(self, event) -> None:  # noqa: N802
         super().enterEvent(event)
@@ -306,19 +312,29 @@ class CirclePlayButton(QPushButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
-        hovered = self.underMouse()
-        if hovered:
-            fill = QColor(184, 169, 221, 82)
-            border = QColor(184, 169, 221, 153)
+        if self._primary:
+            fill = QColor(theme_color("accent"))
+            if self.isDown():
+                fill = fill.darker(115)
+            elif self.underMouse():
+                fill = fill.lighter(112)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(fill)
+            painter.drawEllipse(QRectF(self.rect()).adjusted(0, 0, -0.01, -0.01))
         else:
-            fill = QColor(0, 0, 0, 107)
-            border = QColor(255, 255, 255, 56)
-        if self.isDown():
-            fill = QColor(184, 169, 221, 128)
-        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        painter.setPen(QPen(border, 1))
-        painter.setBrush(fill)
-        painter.drawEllipse(rect)
+            hovered = self.underMouse()
+            if hovered:
+                fill = QColor(184, 169, 221, 82)
+                border = QColor(184, 169, 221, 153)
+            else:
+                fill = QColor(0, 0, 0, 107)
+                border = QColor(255, 255, 255, 56)
+            if self.isDown():
+                fill = QColor(184, 169, 221, 128)
+            rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            painter.setPen(QPen(border, 1))
+            painter.setBrush(fill)
+            painter.drawEllipse(rect)
         icon = self.icon()
         if not icon.isNull():
             icon.paint(
@@ -328,6 +344,7 @@ class CirclePlayButton(QPushButton):
                 QIcon.Normal,
                 QIcon.Off,
             )
+
 
 class PlayerWindow(QDialog):
     """桌面原生播放器：全屏、速度、音轨/字幕、画面比例、上下集。"""
@@ -418,6 +435,8 @@ class PlayerWindow(QDialog):
             max_workers=2,
             thread_name_prefix="seek-preview",
         )
+        self._preview_process_lock = threading.Lock()
+        self._preview_processes: set[subprocess.Popen] = set()
         self._preview_debounce = QTimer(self)
         self._preview_debounce.setSingleShot(True)
         self._preview_debounce.setInterval(120)
@@ -609,11 +628,10 @@ class PlayerWindow(QDialog):
         self.prev_button.setEnabled(self._has_prev)
         self.prev_button.clicked.connect(lambda: self._adjacent(-1))
 
-        self.play_button = QPushButton()
+        self.play_button = CirclePlayButton(primary=True)
         self.play_button.setObjectName("playerPlay")
         self.play_button.setIcon(self._icon(QStyle.SP_MediaPlay))
         self.play_button.setIconSize(QSize(20, 20))
-        self.play_button.setFixedSize(40, 40)
         self.play_button.setToolTip("播放/暂停 (空格)")
         self.play_button.clicked.connect(self.toggle)
 
@@ -1198,12 +1216,7 @@ class PlayerWindow(QDialog):
                 "-y",
                 str(tmp),
             ]
-            subprocess.run(
-                cmd,
-                capture_output=True,
-                timeout=15,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
+            self._run_preview_command(cmd, timeout=15)
             if tmp.is_file() and tmp.stat().st_size > 0:
                 tmp.replace(target)
                 path = str(target)
@@ -2045,11 +2058,42 @@ class PlayerWindow(QDialog):
             pass
         self.close()
 
+    def _run_preview_command(self, cmd: list[str], timeout: float) -> None:
+        with self._preview_process_lock:
+            if self._preview_closed:
+                return
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            self._preview_processes.add(proc)
+        try:
+            proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            try:
+                proc.communicate(timeout=2)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        finally:
+            with self._preview_process_lock:
+                self._preview_processes.discard(proc)
+
     def closeEvent(self, event) -> None:  # noqa: N802
         self._save_resume()
         self._persist_volume(self.volume.value())
         self._resume_timer.stop()
-        self._preview_closed = True
+        with self._preview_process_lock:
+            self._preview_closed = True
+            processes = list(self._preview_processes)
+        for proc in processes:
+            try:
+                if proc.poll() is None:
+                    proc.kill()
+            except OSError:
+                pass
         self._preview_debounce.stop()
         self._preview_popup.hide()
         self._preview_popup.deleteLater()

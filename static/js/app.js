@@ -168,6 +168,7 @@ const app = createApp({
         { value: "none", label: "不分组" },
         { value: "name", label: "名称 A-Z" },
         { value: "time", label: "修改时间" },
+        { value: "root", label: "按目录" },
       ],
       moreOpen: false,
       tourOpen: false,
@@ -324,7 +325,8 @@ const app = createApp({
       return (
         this.ignoreClassified &&
         !this.mode.startsWith("custom") &&
-        !this.mode.startsWith("tag:")
+        !this.mode.startsWith("tag:") &&
+        this.mode !== "favorites"
       );
     },
 
@@ -334,6 +336,7 @@ const app = createApp({
           ? this.items.filter((item) => !this.isClassified(item)).length
           : this.items.length,
       };
+      result.favorites = this.items.filter((item) => !!item.favorite).length;
       for (const category of this.basicCategories) {
         result[category.key] = 0;
       }
@@ -439,6 +442,12 @@ const app = createApp({
       if (this.scanPhase === "counting") {
         return "正在统计文件数量…";
       }
+      if (this.scanPhase === "metadata") {
+        return "正在读取媒体信息…";
+      }
+      if (this.scanPhase === "saving") {
+        return "正在保存文件索引…";
+      }
       if (this.scanTotal > 0) {
         return `正在扫描文件 ${this.scanFound} / ${this.scanTotal}`;
       }
@@ -513,7 +522,7 @@ const app = createApp({
         {
           selector: ".sort-pair",
           title: "排序与分组",
-          text: "排序决定文件顺序；分组可以按名称 A-Z 或修改时间分段显示。两个下拉菜单都支持展开选择。",
+          text: "排序决定文件顺序；分组可以按名称 A-Z、修改时间或资源目录分段显示。两个下拉菜单都支持展开选择。",
         },
         {
           selector: ".view-switch",
@@ -546,7 +555,7 @@ const app = createApp({
           ? [{
               selector: ".grid .card, .file-list .list-row",
               title: "文件卡片",
-              text: "单击选中并在详情面板查看信息，双击打开预览；右键可以打开文件、打开文件夹、复制路径或添加分类标签。",
+              text: "单击选中并在详情面板查看信息，双击打开预览；星标可收藏，右键可以打开文件、打开文件夹、复制路径、收藏或添加分类标签。",
             }]
           : []),
         {
@@ -689,6 +698,7 @@ const app = createApp({
           this.basicCategories.some((category) => category.key === mode);
         if (
           basic ||
+          String(mode) === "favorites" ||
           String(mode).startsWith("custom:") ||
           String(mode).startsWith("custom_group:") ||
           String(mode).startsWith("tag:")
@@ -700,6 +710,9 @@ const app = createApp({
         }
       },
       refresh: () => this.load(true),
+      reloadFavorites: async () => {
+        await this.load(false, true);
+      },
       toast: (message) => this.showToast(String(message || "")),
       close: () => this.close(),
       setMuted: (value) => this.setMuted(value),
@@ -953,6 +966,7 @@ const app = createApp({
         this.quickViews = views.filter((mode) => valid.has(mode));
         const modeExists =
           this.mode === "all" ||
+          this.mode === "favorites" ||
           visibleBasic.some((category) => category.key === this.mode) ||
           this.customCategories.some(
             (category) =>
@@ -986,7 +1000,7 @@ const app = createApp({
         if (["name", "mtime", "size", "duration"].includes(state.sort)) {
           this.sort = state.sort;
         }
-        if (["none", "name", "time"].includes(state.groupBy)) {
+        if (["none", "name", "time", "root"].includes(state.groupBy)) {
           this.groupBy = state.groupBy;
         }
         const density = Number(state.density);
@@ -1318,6 +1332,7 @@ const app = createApp({
           TABS.some((tab) => tab.key === mode) ||
           this.basicCategories.some((category) => category.key === mode) ||
           this.customCategories.some((category) => category.key === mode) ||
+          mode === "favorites" ||
           mode.startsWith("custom_group:") ||
           this.tags.some((tag) => `tag:${tag.id}` === mode);
         if (!valid) throw new Error("无效分类");
@@ -1417,6 +1432,7 @@ const app = createApp({
     },
 
     modeLabel(mode) {
+      if (mode === "favorites") return "\u6536\u85cf";
       const basic = this.basicCategories.find((category) => category.key === mode);
       if (basic) return basic.name || mode;
       if (mode.startsWith("custom_group:")) {
@@ -2099,6 +2115,9 @@ const app = createApp({
       if (this.ignoreApplied && this.isClassified(item)) {
         return false;
       }
+      if (mode === "favorites") {
+        return !!item.favorite;
+      }
       if (mode.startsWith("tag:")) {
         const tagId = Number(mode.slice(4));
         return (item.tag_ids || []).includes(tagId);
@@ -2293,7 +2312,7 @@ const app = createApp({
     },
 
     chooseGroup(value) {
-      if (!["none", "name", "time"].includes(value)) return;
+      if (!["none", "name", "time", "root"].includes(value)) return;
       this.groupBy = value;
       this.closeGroupMenu(true);
       this.page = 1;
@@ -2337,6 +2356,15 @@ const app = createApp({
     },
 
     groupInfo(item) {
+      if (this.groupBy === "root") {
+        const rootPath = String(item.root || "");
+        const index = this.roots.findIndex((root) => root.path === rootPath);
+        return {
+          key: rootPath || "unknown",
+          label: item.root_name || this.roots[index]?.name || rootPath || "未知目录",
+          order: index >= 0 ? index : 999,
+        };
+      }
       if (this.groupBy === "time") {
         const now = Date.now() / 1000;
         const age = Math.max(0, now - (Number(item.mtime) || 0));
@@ -2771,6 +2799,44 @@ const app = createApp({
       }
     },
 
+    async toggleFavorite(item) {
+      if (!item || !item.id) return;
+      const targetFavorite = !item.favorite;
+      try {
+        const response = await fetch(`/api/file/${item.id}/favorite`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ favorite: targetFavorite }),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error(data.error || "favorite failed");
+        this.applyFavorite(item.id, !!data.favorite);
+        this.showToast(
+          data.favorite ? "\u5df2\u6536\u85cf" : "\u5df2\u53d6\u6d88\u6536\u85cf"
+        );
+      } catch {
+        this.showToast("\u6536\u85cf\u64cd\u4f5c\u5931\u8d25");
+      }
+    },
+
+    applyFavorite(fileId, favorite) {
+      for (const entry of this.items) {
+        if (entry.id === fileId) entry.favorite = favorite;
+      }
+      if (this.selected?.id === fileId) this.selected.favorite = favorite;
+      if (this.current?.id === fileId) this.current.favorite = favorite;
+      if (this.mode === "favorites" && !favorite) {
+        this.selectedIds = this.selectedIds.filter((id) => id !== fileId);
+        if (this.selected?.id === fileId) {
+          this.selected =
+            this.selectedIds.length === 1
+              ? this.items.find((entry) => entry.id === this.selectedIds[0]) || null
+              : null;
+        }
+      }
+      this.publishState();
+    },
+
     async copyPath() {
       const text = this.current?.path || this.library.root || "";
       if (!text) return;
@@ -2816,6 +2882,7 @@ const app = createApp({
             duration: current.duration,
             width: current.width,
             height: current.height,
+            favorite: !!current.favorite,
             tag_ids: current.tag_ids || [],
             note: current.note || "",
             preview: current.preview || "",
@@ -2860,6 +2927,10 @@ const app = createApp({
           return (selectedItems[0].tag_ids || []).filter((id) =>
             selectedItems.every((item) => (item.tag_ids || []).includes(id))
           );
+        })(),
+        selectedFavoriteAll: (() => {
+          const selectedItems = this.items.filter((item) => this.selectedIds.includes(item.id));
+          return selectedItems.length > 0 && selectedItems.every((item) => !!item.favorite);
         })(),
         playRequest: this.playRequest,
         settingsRequest: this.settingsRequest,

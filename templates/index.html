@@ -21,6 +21,7 @@
   <symbol id="i-archive" viewBox="0 0 24 24"><path d="M3.5 7.5h17v12h-17z"></path><path d="M2.5 4.5h19v3h-19z"></path><path d="M10 11h4"></path></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4"></path><path d="M15 8l4 4-4 4"></path><path d="M13 6l-2 12"></path></symbol>
   <symbol id="i-other" viewBox="0 0 24 24"><path d="M6 3.5h8l4.5 4.5v12.5H6z"></path><path d="M14 3.5V8h4.5"></path></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.86-4.26 4.15 1 5.86L12 16.9l-5.24 2.77 1-5.86L3.5 9.66l5.9-.86z"></path></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.2 4.2"></path></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.7"></path><path d="M20 5v6h-6"></path></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"></path></symbol>
@@ -295,7 +296,21 @@
             </span>
           </div>
           <div class="meta">
-            <h3 :title="entry.item.name">{{ entry.item.name }}</h3>
+            <div class="meta-title">
+              <h3 :title="entry.item.name">{{ entry.item.name }}</h3>
+              <button
+                class="favorite-button"
+                :class="{ active: entry.item.favorite }"
+                type="button"
+                :title="entry.item.favorite ? '取消收藏' : '收藏'"
+                :aria-label="entry.item.favorite ? '取消收藏' : '收藏'"
+                :aria-pressed="entry.item.favorite ? 'true' : 'false'"
+                @click.stop="toggleFavorite(entry.item)"
+                @dblclick.stop
+              >
+                <svg class="icon"><use href="#i-star"></use></svg>
+              </button>
+            </div>
             <p class="sub">
               <span class="kind-tag">{{ entry.item.kind_label }}</span>
               <span class="dot"></span>
@@ -385,6 +400,18 @@
               <span class="list-folder" :title="entry.item.folder">{{ displayFolder(entry.item) }}</span>
             </div>
           </div>
+          <button
+            class="favorite-button list-favorite"
+            :class="{ active: entry.item.favorite }"
+            type="button"
+            :title="entry.item.favorite ? '取消收藏' : '收藏'"
+            :aria-label="entry.item.favorite ? '取消收藏' : '收藏'"
+            :aria-pressed="entry.item.favorite ? 'true' : 'false'"
+            @click.stop="toggleFavorite(entry.item)"
+            @dblclick.stop
+          >
+            <svg class="icon"><use href="#i-star"></use></svg>
+          </button>
         </article>
         </template>
       </template>
@@ -414,6 +441,10 @@
         <h2>已分类文件都隐藏了</h2>
         <p>“全部”和基础分类视图开启了“忽略已分类”，可以在“更多”菜单或分类菜单关闭它。</p>
       </template>
+      <template v-else-if="mode === 'favorites'">
+        <h2>还没有收藏文件</h2>
+        <p>右键文件，或在文件卡片、列表和详情里点击星标即可收藏。</p>
+      </template>
       <template v-else-if="mode !== 'all'">
         <h2>当前分类下没有文件</h2>
         <p>试试切换其他分类，或者换个搜索关键词。</p>
@@ -422,7 +453,7 @@
         <h2>没有匹配「{{ query }}」的文件</h2>
         <p>换个关键词试试，或清空搜索框。</p>
       </template>
-      <button class="btn primary" type="button" @click="visibleRoots.length ? load(true) : openSettings()">{{ visibleRoots.length ? '重新扫描' : '打开设置' }}</button>
+      <button class="btn primary" type="button" v-if="mode !== 'favorites'" @click="visibleRoots.length ? load(true) : openSettings()">{{ visibleRoots.length ? '重新扫描' : '打开设置' }}</button>
     </section>
 
     <div class="render-sentinel" ref="renderSentinel" v-if="renderHasMore" aria-hidden="true">正在加载更多…</div>
@@ -565,6 +596,17 @@
             </p>
           </div>
           <div class="viewer-actions">
+            <button
+              class="icon-btn favorite-action"
+              :class="{ active: current.favorite }"
+              type="button"
+              :title="current.favorite ? '取消收藏' : '收藏'"
+              :aria-label="current.favorite ? '取消收藏' : '收藏'"
+              :aria-pressed="current.favorite ? 'true' : 'false'"
+              @click="toggleFavorite(current)"
+            >
+              <svg class="icon"><use href="#i-star"></use></svg>
+            </button>
             <button class="icon-btn" type="button" title="用系统默认程序打开" @click="openWithSystem">
               <svg class="icon"><use href="#i-external"></use></svg>
             </button>

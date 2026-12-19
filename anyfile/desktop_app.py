@@ -498,6 +498,12 @@ def main(argv: list[str] | None = None, *, qt_app=None, splash=None) -> int:
     exit_code = qt_app.exec()
     if instance is not None:
         instance.close()
+    content_search = app.extensions.get("content_search")
+    if content_search is not None:
+        try:
+            content_search.cancel_all()
+        except Exception:  # noqa: BLE001
+            pass
     server.shutdown()
     thread.join(timeout=3)
     library.close()

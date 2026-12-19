@@ -83,6 +83,7 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QStyle,
     QStyledItemDelegate,
+    QSystemTrayIcon,
     QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -285,6 +286,9 @@ class AnyFileWindow(QMainWindow):
         self._last_settings_nonce = None
         self._settings_open = False
         self._content_search_window = None
+        self._force_quit = False
+        self._tray = None
+        self._tray_menu = None
         self._pending_space_id: str | None = None
         self._pending_space_at = 0.0
         self._players: list[PlayerWindow] = []
@@ -347,6 +351,7 @@ class AnyFileWindow(QMainWindow):
         self._timer.setInterval(450)
         self._timer.timeout.connect(self._poll_state)
         self._timer.start()
+        self._setup_tray()
         QTimer.singleShot(900, self._prewarm_multimedia)
 
     def _prewarm_multimedia(self) -> None:
@@ -687,6 +692,17 @@ class AnyFileWindow(QMainWindow):
         self.basic_group.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
         self.tree.addTopLevelItem(self.basic_group)
 
+        self.favorite_item = QTreeWidgetItem(["收藏"])
+        self.favorite_item.setData(0, Qt.UserRole, "favorites")
+        self.favorite_item.setData(0, Qt.UserRole + 1, 0)
+        self.favorite_item.setData(0, Qt.UserRole + 2, False)
+        self.favorite_item.setData(0, Qt.UserRole + 3, 0)
+        self.favorite_item.setData(0, Qt.UserRole + 4, "category")
+        self.favorite_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+        self.favorite_item.setToolTip(0, "置顶显示已收藏的文件")
+        self.tree.insertTopLevelItem(0, self.favorite_item)
+        self.category_items.append(self.favorite_item)
+
         categories = self._fetch_basic_categories()
         if not categories:
             categories = [
@@ -758,9 +774,12 @@ class AnyFileWindow(QMainWindow):
             return
 
         for item in self.category_items:
+            key = str(item.data(0, Qt.UserRole) or "")
             count = int(item.data(0, Qt.UserRole + 1) or 0)
             is_group = item.data(0, Qt.UserRole + 4) == "group"
-            if not is_group:
+            if key == "favorites":
+                item.setHidden(False)
+            elif not is_group:
                 item.setHidden(count <= 0)
 
         ordered = sorted(
@@ -844,6 +863,8 @@ class AnyFileWindow(QMainWindow):
 
     def _on_category_context_menu(self, position) -> None:
         item = self.tree.itemAt(position)
+        if item is getattr(self, "favorite_item", None):
+            return
         menu = QMenu(self)
         if item is None or item is self.basic_group:
             menu.addAction("新建分组", lambda: self.add_category_group_dialog(None))
@@ -1555,6 +1576,19 @@ class AnyFileWindow(QMainWindow):
         menu.addAction("复制文件", lambda: self._copy_file(item))
         menu.addAction("打开文件夹", lambda: self._reveal_item(item))
         menu.addAction("重命名（别名）", lambda: self._rename_alias(item))
+        favorite_state = (
+            bool(getattr(self, "_selected_favorite_all", False))
+            if batch
+            else bool(item.get("favorite"))
+        )
+        menu.addAction(
+            SwitchMenuAction(
+                menu,
+                "收藏",
+                favorite_state,
+                lambda checked: self._update_favorite_files(file_ids, checked),
+            )
+        )
         menu.addSeparator()
 
         submenu = menu.addMenu("添加到自定义分组" + suffix)
@@ -1687,6 +1721,25 @@ class AnyFileWindow(QMainWindow):
 
         walk(self._fetch_category_tree(), [])
         return options
+
+    def _update_favorite_files(self, file_ids: list[str], favorite: bool) -> None:
+        if not file_ids:
+            return
+        try:
+            request = urllib.request.Request(
+                f"{self.base_url}/api/files/favorite",
+                data=json.dumps(
+                    {"file_ids": [str(value) for value in file_ids], "favorite": bool(favorite)}
+                ).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            urllib.request.urlopen(request, timeout=15).read()
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "收藏失败", str(exc))
+            return
+        self.run_js("window.anyfile && window.anyfile.reloadFavorites()")
+        self._notify(f"已收藏 {len(file_ids)} 个文件" if favorite else f"已取消收藏 {len(file_ids)} 个文件")
 
     def _update_category_files(self, file_ids: list[str], category_id: int, checked: bool) -> None:
         try:
@@ -1848,7 +1901,7 @@ class AnyFileWindow(QMainWindow):
 
         quit_action = QAction("退出", self)
         quit_action.setShortcut("Ctrl+Q")
-        quit_action.triggered.connect(self.close)
+        quit_action.triggered.connect(self.quit_application)
         file_menu.addAction(quit_action)
 
         view_menu = bar.addMenu("视图")
@@ -2131,6 +2184,7 @@ class AnyFileWindow(QMainWindow):
         self._selected_categories_all = {
             int(value) for value in (state.get("selectedCategoryIdsAll") or [])
         }
+        self._selected_favorite_all = bool(state.get("selectedFavoriteAll"))
 
         selected = state.get("selected")
         selected_id = selected.get("id") if selected else ""
@@ -2148,6 +2202,8 @@ class AnyFileWindow(QMainWindow):
                 self.detail.clear()
         elif selected:
             self.detail.sync_tags(selected.get("tags") or [])
+        if selected and selected_count <= 1:
+            self.detail.favorite_action.setChecked(bool(selected.get("favorite")))
 
     @staticmethod
     def _item_is_visible(item: QTreeWidgetItem) -> bool:
@@ -2189,6 +2245,9 @@ class AnyFileWindow(QMainWindow):
     def _handle_category_drop(self, file_ids: list[str], key: str, is_group: bool, node_id) -> None:
         if is_group:
             self._notify("请拖到具体分类，而不是分组")
+            return
+        if key == "favorites":
+            self._update_favorite_files(file_ids, True)
             return
         if not key.startswith("custom:") or node_id is None:
             self._notify("基础分类按扩展名自动归类，请拖到自定义分类")
@@ -2626,7 +2685,117 @@ class AnyFileWindow(QMainWindow):
         self._save_sidebar_splitter()
         self._save_dock_widths()
 
+    def _setup_tray(self) -> None:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        tray = QSystemTrayIcon(build_icon(), self)
+        tray.setToolTip("AnyFile")
+        menu = QMenu(self)
+        show_action = menu.addAction("显示主窗口")
+        show_action.triggered.connect(self._show_from_tray)
+        menu.addSeparator()
+        quit_action = menu.addAction("退出 AnyFile")
+        quit_action.triggered.connect(self.quit_application)
+        tray.setContextMenu(menu)
+        tray.activated.connect(self._on_tray_activated)
+        tray.messageClicked.connect(self._show_from_tray)
+        tray.show()
+        self._tray = tray
+        self._tray_menu = menu
+        app = QApplication.instance()
+        if app is not None:
+            app.setQuitOnLastWindowClosed(False)
+
+    def _on_tray_activated(self, reason) -> None:
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
+            self._show_from_tray()
+
+    def _show_from_tray(self) -> None:
+        if self.isMinimized():
+            self.showNormal()
+        else:
+            self.show()
+        self.raise_()
+        self.activateWindow()
+        if sys.platform == "win32":
+            try:
+                import ctypes
+
+                ctypes.windll.user32.SetForegroundWindow(int(self.winId()))
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _close_action(self) -> str:
+        action = str(self._settings().value("window/closeAction", "ask") or "ask")
+        return action if action in {"ask", "minimize", "quit"} else "ask"
+
+    def _ask_close_action(self) -> tuple[str, bool]:
+        box = QMessageBox(self)
+        box.setWindowTitle("关闭 AnyFile")
+        box.setIcon(QMessageBox.Question)
+        box.setText("要退出 AnyFile，还是最小化到系统托盘？")
+        box.setInformativeText(
+            "最小化到系统托盘后，AnyFile 和本地服务会继续在后台运行，可随时从托盘图标恢复。"
+        )
+        minimize_button = box.addButton(
+            "最小化到托盘", QMessageBox.ButtonRole.AcceptRole
+        )
+        quit_button = box.addButton(
+            "退出 AnyFile", QMessageBox.ButtonRole.DestructiveRole
+        )
+        cancel_button = box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+        remember = QCheckBox("记住我的选择，下次不再询问")
+        box.setCheckBox(remember)
+        box.setDefaultButton(minimize_button)
+        box.setEscapeButton(cancel_button)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is minimize_button:
+            return "minimize", remember.isChecked()
+        if clicked is quit_button:
+            return "quit", remember.isChecked()
+        return "cancel", False
+
+    def _minimize_to_tray(self) -> None:
+        self.hide()
+        tray = getattr(self, "_tray", None)
+        if tray is not None and tray.supportsMessages():
+            tray.showMessage(
+                "AnyFile",
+                "AnyFile 已最小化到系统托盘，单击托盘图标可恢复。",
+                build_icon(),
+                2500,
+            )
+
+    def quit_application(self) -> None:
+        self._force_quit = True
+        self.close()
+
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 命名
+        if not self._force_quit:
+            action = self._close_action()
+            tray = getattr(self, "_tray", None)
+            if tray is not None:
+                if action == "minimize":
+                    self._minimize_to_tray()
+                    event.ignore()
+                    return
+                if action == "ask":
+                    choice, remember = self._ask_close_action()
+                    if choice == "cancel":
+                        event.ignore()
+                        return
+                    if remember:
+                        settings = self._settings()
+                        settings.setValue("window/closeAction", choice)
+                        settings.sync()
+                    if choice == "minimize":
+                        self._minimize_to_tray()
+                        event.ignore()
+                        return
         bridge = getattr(self, "desktop_bridge", None)
         if bridge is not None:
             bridge.detach()
@@ -2642,8 +2811,32 @@ class AnyFileWindow(QMainWindow):
         self._save_sidebar_splitter()
         self._save_dock_widths()
         self._timer.stop()
+        for player in list(getattr(self, "_players", [])):
+            try:
+                player.close()
+            except Exception:  # noqa: BLE001
+                pass
+        search_window = getattr(self, "_content_search_window", None)
+        if search_window is not None:
+            try:
+                result_dialog = getattr(search_window, "_result_dialog", None)
+                if result_dialog is not None:
+                    result_dialog.close()
+                search_window.close()
+            except Exception:  # noqa: BLE001
+                pass
+        tray = getattr(self, "_tray", None)
+        if tray is not None:
+            try:
+                tray.hide()
+            except Exception:  # noqa: BLE001
+                pass
+            self._tray = None
         self.window().hide()
         QApplication.processEvents()
         if getattr(self, "server", None) is not None:
             threading.Thread(target=self.server.shutdown, daemon=True).start()
         event.accept()
+        app = QApplication.instance()
+        if app is not None:
+            QTimer.singleShot(0, app.quit)

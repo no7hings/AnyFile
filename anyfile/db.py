@@ -88,6 +88,10 @@ CREATE TABLE IF NOT EXISTS file_notes (
     note       TEXT NOT NULL,
     updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS file_favorites (
+    file_id      TEXT PRIMARY KEY,
+    favorited_at REAL NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_file_tags_tag ON file_tags(tag_id);
 CREATE TABLE IF NOT EXISTS quick_views (
     mode TEXT PRIMARY KEY,
@@ -106,7 +110,7 @@ CREATE TABLE IF NOT EXISTS ui_commands (
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
-PRAGMA user_version = 11;
+PRAGMA user_version = 12;
 """
 
 
@@ -175,6 +179,7 @@ class Database:
             "file_tags",
             "file_aliases",
             "file_notes",
+            "file_favorites",
             "quick_views",
             "roots",
         )
@@ -873,6 +878,32 @@ class Database:
     def remove_note(self, file_id: str) -> None:
         with self._lock, self._conn:
             self._conn.execute("DELETE FROM file_notes WHERE file_id = ?", (file_id,))
+
+    def favorite_ids(self) -> set[str]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT file_id FROM file_favorites"
+            ).fetchall()
+        return {str(row["file_id"]) for row in rows}
+
+    def set_favorite(self, file_id: str, favorite: bool) -> bool:
+        with self._lock, self._conn:
+            exists = self._conn.execute(
+                "SELECT 1 FROM files WHERE id = ?", (file_id,)
+            ).fetchone()
+            if exists is None:
+                return False
+            if favorite:
+                self._conn.execute(
+                    "INSERT INTO file_favorites (file_id, favorited_at) VALUES (?, ?) "
+                    "ON CONFLICT(file_id) DO UPDATE SET favorited_at = excluded.favorited_at",
+                    (file_id, time.time()),
+                )
+            else:
+                self._conn.execute(
+                    "DELETE FROM file_favorites WHERE file_id = ?", (file_id,)
+                )
+        return True
 
     def file_tag_map(self) -> dict[str, list[int]]:
         with self._lock:

@@ -313,6 +313,7 @@ def create_app(root: Path | None = None) -> Flask:
         items = library.scan(force=refresh)
         tag_map = library.db.file_tag_map()
         category_map = library.db.category_file_map()
+        favorite_ids = library.db.favorite_ids()
         file_categories: dict[str, list[int]] = {}
         for category_id, file_ids in category_map.items():
             for file_id in file_ids:
@@ -320,6 +321,7 @@ def create_app(root: Path | None = None) -> Flask:
         for item in items:
             item["tag_ids"] = tag_map.get(item["id"], [])
             item["category_ids"] = file_categories.get(item["id"], [])
+            item["favorite"] = item["id"] in favorite_ids
         total_size = sum(item["size"] for item in items)
         roots = library.roots_payload()
         visible_roots = [root for root in roots if not root.get("hidden")]
@@ -728,7 +730,34 @@ def create_app(root: Path | None = None) -> Flask:
         payload = dict(item)
         payload["category_ids"] = library.db.file_category_ids(file_id)
         payload["tag_ids"] = library.db.file_tag_ids(file_id)
+        payload["favorite"] = file_id in library.db.favorite_ids()
         return jsonify(payload)
+
+    @app.put("/api/file/<file_id>/favorite")
+    def api_set_file_favorite(file_id: str):
+        if not library.get(file_id):
+            return jsonify(ok=False, error="文件不存在"), 404
+        payload = request.get_json(silent=True) or {}
+        favorite = bool(payload.get("favorite", True))
+        if not library.db.set_favorite(file_id, favorite):
+            return jsonify(ok=False, error="文件不存在"), 404
+        return jsonify(ok=True, file_id=file_id, favorite=favorite)
+
+    @app.post("/api/files/favorite")
+    def api_set_files_favorite():
+        payload = request.get_json(silent=True) or {}
+        raw_ids = payload.get("file_ids")
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return jsonify(ok=False, error="没有选中文件"), 400
+        if len(raw_ids) > 500:
+            return jsonify(ok=False, error="一次最多处理 500 个文件"), 400
+        favorite = bool(payload.get("favorite", True))
+        file_ids = [str(value) for value in raw_ids if isinstance(value, str) and value]
+        updated = 0
+        for file_id in file_ids:
+            if library.get(file_id) and library.db.set_favorite(file_id, favorite):
+                updated += 1
+        return jsonify(ok=True, favorite=favorite, count=updated)
 
     @app.post("/api/categories/<int:node_id>/files")
     def api_add_file_category(node_id: int):

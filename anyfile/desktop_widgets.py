@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
@@ -132,6 +134,26 @@ class CategoryDelegate(QStyledItemDelegate):
         painter.restore()
 
     @staticmethod
+    def _draw_star(painter, left: int, top: int, color: str) -> None:
+        painter.save()
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(color))
+        center_x = left + 6.5
+        center_y = top + 6.5
+        points = []
+        for index in range(10):
+            radius = 6.0 if index % 2 == 0 else 2.6
+            angle = -math.pi / 2 + index * math.pi / 5
+            points.append(
+                QPointF(
+                    center_x + math.cos(angle) * radius,
+                    center_y + math.sin(angle) * radius,
+                )
+            )
+        painter.drawPolygon(QPolygonF(points))
+        painter.restore()
+
+    @staticmethod
     def _draw_folder(painter, left: int, top: int, color: str) -> None:
         pen = QPen(QColor(color))
         pen.setWidthF(1.3)
@@ -255,12 +277,20 @@ class CategoryDelegate(QStyledItemDelegate):
             painter.restore()
             return
 
-        self._draw_category_icon(
-            painter,
-            pill.left() + 18,
-            pill.top() + (pill.height() - 13) // 2,
-            theme_color("accent") if selected else (theme_color("folder_empty") if empty else theme_color("folder")),
-        )
+        if index.data(Qt.UserRole) == "favorites":
+            self._draw_star(
+                painter,
+                pill.left() + 18,
+                pill.top() + (pill.height() - 13) // 2,
+                theme_color("accent"),
+            )
+        else:
+            self._draw_category_icon(
+                painter,
+                pill.left() + 18,
+                pill.top() + (pill.height() - 13) // 2,
+                theme_color("accent") if selected else (theme_color("folder_empty") if empty else theme_color("folder")),
+            )
         painter.setFont(option.font)
         painter.setPen(
             QColor(theme_color("text_sel"))
@@ -480,6 +510,13 @@ class DetailPanel(QWidget):
         self.reveal_action.triggered.connect(window.reveal_current)
         self.copy_action = self.menu.addAction("复制完整路径")
         self.copy_action.triggered.connect(window.copy_current_path)
+        self.favorite_action = SwitchMenuAction(
+            self.menu,
+            "收藏",
+            False,
+            self._toggle_favorite,
+        )
+        self.menu.addAction(self.favorite_action)
         self.menu_button.setMenu(self.menu)
 
         self.thumb = QLabel()
@@ -574,6 +611,12 @@ class DetailPanel(QWidget):
         layout.addStretch(1)
         self._set_enabled(False)
 
+    def _toggle_favorite(self, checked: bool) -> None:
+        item = self._current
+        if not item or not item.get("id"):
+            return
+        self.window._update_favorite_files([str(item["id"])], bool(checked))
+
     def _set_enabled(self, enabled: bool) -> None:
         self.menu_button.setEnabled(enabled)
         self.tag_edit_button.setEnabled(enabled)
@@ -581,6 +624,7 @@ class DetailPanel(QWidget):
         self.note_edit.setEnabled(enabled)
         for action in (self.open_action, self.reveal_action, self.copy_action):
             action.setEnabled(enabled)
+        self.favorite_action.setEnabled(enabled)
 
     def clear(self) -> None:
         self._flush_note()
@@ -592,6 +636,7 @@ class DetailPanel(QWidget):
         self.note_status.setText("")
         self._current = None
         self._thumb_id = ""
+        self.favorite_action.setChecked(False)
         self.thumb.setPixmap(QPixmap())
         self.thumb.setText("暂无预览")
         self.name.setText("未选择文件")
@@ -614,6 +659,7 @@ class DetailPanel(QWidget):
         self.note_edit.blockSignals(False)
         self.note_status.setText("")
         self._current = None
+        self.favorite_action.setChecked(False)
         self._thumb_id = ""
         self.thumb.setPixmap(QPixmap())
         self.thumb.setText("多选")
@@ -631,6 +677,7 @@ class DetailPanel(QWidget):
     def show_file(self, item: dict) -> None:
         self._flush_note()
         self._current = item
+        self.favorite_action.setChecked(bool(item.get("favorite")))
         self._note_file_id = str(item.get("id") or "")
         self._note_saved_text = str(item.get("note") or "")
         self.note_edit.blockSignals(True)
